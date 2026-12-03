@@ -196,6 +196,8 @@ export const CaptureForm = forwardRef<CaptureFormHandle, Props>(
       });
       if (result.ok) {
         applyDraft(result.value.draft, true);
+        setPriority(null);
+        setEtaAt(null);
         setNoteOpen(false);
         setTitleError("");
         setDraftError("");
