@@ -1,5 +1,11 @@
 # PickUp 验证记录
 
+## 2026-12-03 · 1.3.0 发版准备
+
+- [#32](https://github.com/yoob52/PickUp/pull/32) 新增任务优先级（`P0–P3`，可选）与预计截止时间（`ETA`，可选），保持原有布局与视觉风格，支持紧迫度智能排序（含 2h 内临近 P1 排在无 ETA 的 P0 之前）、自定义 PickUp 风格日期时间选择器、紧迫提醒条、详情页顺延以及可选的 ETA 到期前 30 分钟桌面系统通知（持久化去重）。同步协议兼容旧版本设备。
+- 根包及锁文件版本为 `1.3.0`；Android 和 iOS 发布配置从根包派生版本号 `1.3.0` 和构建号 `10300`。
+- `npm run check`（19 个测试文件 / 300 项用例）与 `npm run test:integration`（Electron SQLite 集成测试）全部通过，并完成真实 Electron 应用 6 视图实测截图验收。正式安装器与跨平台打包结果以 `v1.3.0` 标签触发的 GitHub Actions 为准。
+
 ## 2026-11-28 · 1.2.0 发版准备
 
 - [#30](https://github.com/yoob52/PickUp/pull/30) 将桌面 Notion、Obsidian 集成改为按需启用；未启用时不显示额外的导入和今日收尾入口。Obsidian 支持从用户选择的本机 Vault 导入 Markdown 待办、写入每日笔记，并可选回写完成状态。
