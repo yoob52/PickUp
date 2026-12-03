@@ -233,33 +233,33 @@ function flushLocalChanges(
         const out: z.infer<typeof content> = {
           title: row.title,
           note: row.note,
+          ...(hasPriorityEta &&
+          (row.priority !== null && row.priority !== undefined
+            ? true
+            : Boolean(
+                db
+                  .prepare(
+                    "SELECT 1 FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_extract(payload, '$.priority') IS NOT NULL LIMIT 1",
+                  )
+                  .get(entityId),
+              ))
+            ? { priority: row.priority ?? null }
+            : {}),
+          ...(hasPriorityEta &&
+          (row.eta_at !== null && row.eta_at !== undefined
+            ? true
+            : Boolean(
+                db
+                  .prepare(
+                    "SELECT 1 FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_extract(payload, '$.eta_at') IS NOT NULL LIMIT 1",
+                  )
+                  .get(entityId),
+              ))
+            ? { eta_at: row.eta_at ?? null }
+            : {}),
           created_at: row.created_at,
           updated_at: row.updated_at,
         };
-        if (hasPriorityEta) {
-          const hadPriority =
-            row.priority !== null && row.priority !== undefined
-              ? true
-              : Boolean(
-                  db
-                    .prepare(
-                      "SELECT 1 FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_extract(payload, '$.priority') IS NOT NULL LIMIT 1",
-                    )
-                    .get(entityId),
-                );
-          const hadEta =
-            row.eta_at !== null && row.eta_at !== undefined
-              ? true
-              : Boolean(
-                  db
-                    .prepare(
-                      "SELECT 1 FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_extract(payload, '$.eta_at') IS NOT NULL LIMIT 1",
-                    )
-                    .get(entityId),
-                );
-          if (hadPriority) out.priority = row.priority ?? null;
-          if (hadEta) out.eta_at = row.eta_at ?? null;
-        }
         payload = out;
         db.prepare("UPDATE tasks SET content_hlc = ? WHERE id = ?").run(
           hlc,
