@@ -82,7 +82,9 @@ export function TaskBoard({
     if (sortMode === "urgency") {
       return [...base].sort((a, b) => compareTasksByUrgency(a, b, now));
     }
-    return base;
+    return [...base].sort(
+      (a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id),
+    );
   }, [ended, filter, onlyUrgent, sortMode, unfinished, now]);
 
   const topUrgentTask = useMemo(() => {
