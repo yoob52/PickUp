@@ -1137,6 +1137,7 @@ async function preferences(dir: string): Promise<void> {
       widgetBounds: null,
       launchAtLogin: false,
       accelerator: "Control+Alt+N",
+      etaReminderEnabled: true,
     });
     assert.equal(initial.value.version, 0);
 

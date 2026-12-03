@@ -5,7 +5,7 @@ import type {
   ExternalLinkType,
   IntegrationProvider,
 } from "../shared/notion-contracts";
-import type { TaskStatus } from "../shared/task";
+import type { TaskPriority, TaskStatus } from "../shared/task";
 
 export type { SqliteDatabase } from "./sqlite";
 
@@ -13,6 +13,8 @@ export type TaskRow = {
   id: string;
   title: string;
   note: string;
+  priority: TaskPriority | null;
+  eta_at: number | null;
   status: TaskStatus;
   wait_reason: string;
   check_back_at: number | null;
@@ -30,6 +32,8 @@ export const TASK_COLUMNS = `
   t.id AS id,
   t.title AS title,
   t.note AS note,
+  t.priority AS priority,
+  t.eta_at AS eta_at,
   t.status AS status,
   t.wait_reason AS wait_reason,
   t.check_back_at AS check_back_at,
@@ -140,6 +144,8 @@ export function mapTaskSummaries(
       id: row.id,
       title: row.title,
       note: row.note,
+      priority: row.priority ?? null,
+      etaAt: row.eta_at ?? null,
       status: row.status,
       waitReason: row.wait_reason,
       checkBackAt: row.check_back_at,

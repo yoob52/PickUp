@@ -8,6 +8,7 @@ import accountSession from "./007.sql?raw";
 import syncOutbox from "./008.sql?raw";
 import notionIntegration from "./009.sql?raw";
 import integrationsAndObsidian from "./010.sql?raw";
+import priorityAndEta from "./011.sql?raw";
 
 /**
  * 按序迁移列表：版本号 = 数组下标 + 1，与 PRAGMA user_version 对应。
@@ -24,6 +25,7 @@ export const MIGRATIONS: readonly { version: number; sql: string }[] = [
   { version: 8, sql: syncOutbox },
   { version: 9, sql: notionIntegration },
   { version: 10, sql: integrationsAndObsidian },
+  { version: 11, sql: priorityAndEta },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

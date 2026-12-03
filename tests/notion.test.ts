@@ -20,6 +20,8 @@ function sampleTask(id: string, title: string, progress?: string): TaskSummary {
     id,
     title,
     note: "",
+    priority: null,
+    etaAt: null,
     status: "done",
     waitReason: "",
     checkBackAt: null,

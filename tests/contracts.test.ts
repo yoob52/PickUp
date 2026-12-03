@@ -297,6 +297,7 @@ describe("草稿与偏好边界", () => {
       widgetBounds: null,
       launchAtLogin: false,
       accelerator: "Control+Alt+N",
+      etaReminderEnabled: true,
     });
     expect(
       preferencesSchema.safeParse({

@@ -13,7 +13,22 @@ import {
   type CreateTaskInput,
   type Draft,
 } from "../../../shared/contracts";
+import {
+  TASK_PRIORITIES,
+  TASK_PRIORITY_LABEL,
+  TASK_PRIORITY_NAME,
+  type TaskPriority,
+} from "../../../shared/task";
 import { createPending, invokeCommand } from "../lib/command";
+import { DateTimePicker } from "../ui/DateTimePicker";
+import {
+  ETA_PRESETS,
+  EtaBadge,
+  PriorityBadge,
+  computeEtaPreset,
+  useNowTick,
+  type EtaPresetId,
+} from "../ui/PriorityEtaBadges";
 import { Button, Field } from "../ui/primitives";
 
 type Props = {
@@ -32,7 +47,11 @@ export const CaptureForm = forwardRef<CaptureFormHandle, Props>(
   function CaptureForm({ compact, onCreated, onCancel, onNotice }, ref) {
     const [title, setTitle] = useState("");
     const [note, setNote] = useState("");
+    const [priority, setPriority] = useState<TaskPriority | null>(null);
+    const [etaAt, setEtaAt] = useState<number | null>(null);
+    const [activePreset, setActivePreset] = useState<EtaPresetId | null>(null);
     const [noteOpen, setNoteOpen] = useState(false);
+    const now = useNowTick();
     const [titleError, setTitleError] = useState("");
     const [busy, setBusy] = useState(false);
     const [draftError, setDraftError] = useState("");
@@ -177,6 +196,8 @@ export const CaptureForm = forwardRef<CaptureFormHandle, Props>(
       });
       if (result.ok) {
         applyDraft(result.value.draft, true);
+        setPriority(null);
+        setEtaAt(null);
         setNoteOpen(false);
         setTitleError("");
         setDraftError("");
@@ -207,9 +228,15 @@ export const CaptureForm = forwardRef<CaptureFormHandle, Props>(
           commandId,
           title: trimmed,
           note,
+          priority,
+          etaAt,
           draftVersion: draftVersionRef.current,
         }),
-        (current) => current.title === trimmed && current.note === note,
+        (current) =>
+          current.title === trimmed &&
+          current.note === note &&
+          (current.priority ?? null) === priority &&
+          (current.etaAt ?? null) === etaAt,
       );
       try {
         const result = await invokeCommand(input.commandId, () =>
@@ -224,6 +251,9 @@ export const CaptureForm = forwardRef<CaptureFormHandle, Props>(
         dirty.current = false;
         setTitle("");
         setNote("");
+        setPriority(null);
+        setEtaAt(null);
+        setActivePreset(null);
         titleState.current = "";
         noteState.current = "";
         setTitleError("");
@@ -247,6 +277,23 @@ export const CaptureForm = forwardRef<CaptureFormHandle, Props>(
       <form
         className={compact ? "capture-form compact" : "capture-form"}
         onSubmit={onSubmit}
+        onKeyDown={(event) => {
+          if (event.altKey && !event.ctrlKey && !event.metaKey) {
+            if (event.key === "0") {
+              event.preventDefault();
+              setPriority((p) => (p === 0 ? null : 0));
+            } else if (event.key === "1") {
+              event.preventDefault();
+              setPriority((p) => (p === 1 ? null : 1));
+            } else if (event.key === "2") {
+              event.preventDefault();
+              setPriority((p) => (p === 2 ? null : 2));
+            } else if (event.key === "3") {
+              event.preventDefault();
+              setPriority((p) => (p === 3 ? null : 3));
+            }
+          }
+        }}
       >
         <Field id="capture-title" label="标题" error={titleError}>
           <input
@@ -269,6 +316,107 @@ export const CaptureForm = forwardRef<CaptureFormHandle, Props>(
             }}
           />
         </Field>
+        <div className="field capture-meta-group">
+          <div className="meta-label-row">
+            <label>优先级（可选）</label>
+            {priority !== null ? (
+              <button
+                type="button"
+                className="meta-clear-link"
+                disabled={busy}
+                onClick={() => setPriority(null)}
+              >
+                不设优先级
+              </button>
+            ) : (
+              <span className="meta-hint">Alt+0~3 快捷切换</span>
+            )}
+          </div>
+          <div className="prio-grid" role="group" aria-label="选择任务优先级">
+            {TASK_PRIORITIES.map((level) => {
+              const selected = priority === level;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={selected}
+                  className={`prio-opt is-p${level}${selected ? " is-selected" : ""}`}
+                  onClick={() => setPriority(selected ? null : level)}
+                >
+                  <span
+                    className={`prio-dot is-p${level}`}
+                    aria-hidden="true"
+                  />
+                  <strong>{TASK_PRIORITY_LABEL[level]}</strong>
+                  <span>{TASK_PRIORITY_NAME[level]}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="field capture-meta-group">
+          <div className="meta-label-row">
+            <label>ETA 预计截止（可选）</label>
+            {etaAt !== null ? (
+              <button
+                type="button"
+                className="meta-clear-link"
+                disabled={busy}
+                onClick={() => {
+                  setEtaAt(null);
+                  setActivePreset(null);
+                }}
+              >
+                不设 ETA
+              </button>
+            ) : (
+              <span className="meta-hint">留空则不计入截止提醒</span>
+            )}
+          </div>
+          <div className="eta-preset-grid" role="group" aria-label="快捷 ETA">
+            {ETA_PRESETS.map((preset) => {
+              const selected = activePreset === preset.id && etaAt !== null;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={selected}
+                  className={`eta-preset-btn${selected ? " is-selected" : ""}`}
+                  onClick={() => {
+                    if (selected) {
+                      setEtaAt(null);
+                      setActivePreset(null);
+                    } else {
+                      setEtaAt(computeEtaPreset(preset.id));
+                      setActivePreset(preset.id);
+                    }
+                  }}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+          <DateTimePicker
+            value={etaAt}
+            disabled={busy}
+            onChange={(next) => {
+              setEtaAt(next);
+              setActivePreset(null);
+            }}
+          />
+          {priority !== null || etaAt !== null ? (
+            <div className="capture-preview" aria-live="polite">
+              <span className="capture-preview-label">标识预览</span>
+              <PriorityBadge priority={priority} showName />
+              <EtaBadge etaAt={etaAt} now={now} />
+            </div>
+          ) : null}
+        </div>
+
         <div className="field">
           {noteOpen ? (
             <Field id="capture-note" label="备注">

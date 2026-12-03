@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   ENDED_STATUSES,
+  TASK_PRIORITIES,
   TASK_STATUSES,
   TASK_STATUS_LABEL,
   TASK_TRANSITIONS,
   UNFINISHED_STATUSES,
   canTransition,
+  compareTasksByUrgency,
   dueCheckBacks,
+  dueEtaReminders,
   emptyCounts,
   emptyWorkspaceSnapshot,
+  getEtaUrgency,
   isEndedStatus,
   isStartableStatus,
   isUnfinishedStatus,
+  isUrgentTask,
   nextCheckBackAt,
+  nextEtaReminderAt,
+  type TaskPriority,
   type TaskStatus,
 } from "../src/shared/task";
 import type { TaskSummary } from "../src/shared/contracts";
@@ -117,11 +124,15 @@ describe("何时回看", () => {
     id: string,
     status: TaskStatus,
     checkBackAt: number | null,
+    priority: TaskPriority | null = null,
+    etaAt: number | null = null,
   ): TaskSummary {
     return {
       id,
       title: id,
       note: "",
+      priority,
+      etaAt,
       status,
       waitReason: "",
       checkBackAt,
@@ -159,5 +170,101 @@ describe("何时回看", () => {
     expect(nextCheckBackAt(tasks, 0)).toBe(50);
     expect(nextCheckBackAt(tasks, 100)).toBe(300);
     expect(nextCheckBackAt(tasks, 300)).toBeNull();
+  });
+});
+
+describe("优先级与 ETA 规则", () => {
+  const now = new Date(2026, 11, 3, 14, 0, 0, 0).getTime();
+  const min = 60_000;
+  const hour = 60 * min;
+
+  function makeTask(
+    id: string,
+    priority: TaskPriority | null,
+    etaAt: number | null,
+    status: TaskStatus = "todo",
+    updatedAt = now,
+  ): TaskSummary {
+    return {
+      id,
+      title: id,
+      note: "",
+      priority,
+      etaAt,
+      status,
+      waitReason: "",
+      checkBackAt: null,
+      createdAt: now - hour,
+      updatedAt,
+      statusChangedAt: now - hour,
+      statusRevision: 1,
+      endedAt: status === "done" || status === "cancelled" ? now : null,
+      version: 1,
+      breakpointCount: 0,
+      latestBreakpoint: null,
+    };
+  }
+
+  it("按剩余时间准确分级 ETA 紧迫度", () => {
+    expect(TASK_PRIORITIES).toEqual([0, 1, 2, 3]);
+    expect(getEtaUrgency(null, now)).toBeNull();
+    expect(getEtaUrgency(now - 5 * min, now)).toBe("overdue");
+    expect(getEtaUrgency(now + 45 * min, now)).toBe("imminent");
+    expect(getEtaUrgency(now + 4 * hour, now)).toBe("today");
+    expect(getEtaUrgency(now + 24 * hour, now)).toBe("soon");
+    expect(getEtaUrgency(now + 7 * 24 * hour, now)).toBe("later");
+  });
+
+  it("紧急度排序：已逾期 > 2h 内 P1/P0（P1 临近排在无 ETA 的 P0 之前）> 其余 P0 > P1 > P2 > P3 > 未设置", () => {
+    const overdueP1 = makeTask("overdue-p1", 1, now - 15 * min);
+    const imminentP1 = makeTask("imminent-p1", 1, now + 45 * min);
+    const p0NoEta = makeTask("p0-no-eta", 0, null);
+    const p0Later = makeTask("p0-later", 0, now + 5 * hour);
+    const imminentP2 = makeTask("imminent-p2", 2, now + 30 * min);
+    const p1Later = makeTask("p1-later", 1, now + 6 * hour);
+    const p2NoEta = makeTask("p2-no-eta", 2, null);
+    const p3NoEta = makeTask("p3-no-eta", 3, null);
+    const plain = makeTask("plain", null, null);
+
+    const sorted = [
+      plain,
+      p3NoEta,
+      p2NoEta,
+      p1Later,
+      p0NoEta,
+      p0Later,
+      imminentP2,
+      imminentP1,
+      overdueP1,
+    ].sort((a, b) => compareTasksByUrgency(a, b, now));
+
+    expect(sorted.map((t) => t.id)).toEqual([
+      "overdue-p1",
+      "imminent-p1",
+      "p0-later",
+      "p0-no-eta",
+      "imminent-p2",
+      "p1-later",
+      "p2-no-eta",
+      "p3-no-eta",
+      "plain",
+    ]);
+  });
+
+  it("正确识别需要重点提示的紧急任务与 30 分钟前桌面提醒窗口", () => {
+    const doneP0 = makeTask("done-p0", 0, now + 10 * min, "done");
+    const dueSoon = makeTask("due-soon", 1, now + 20 * min);
+    const later = makeTask("later", 2, now + 90 * min);
+
+    expect(isUrgentTask(doneP0, now)).toBe(false);
+    expect(isUrgentTask(dueSoon, now)).toBe(true);
+    expect(isUrgentTask(later, now)).toBe(true);
+
+    expect(
+      dueEtaReminders([doneP0, dueSoon, later], now).map((t) => t.id),
+    ).toEqual(["due-soon"]);
+    expect(nextEtaReminderAt([doneP0, dueSoon, later], now)).toBe(
+      later.etaAt! - 30 * min,
+    );
   });
 });

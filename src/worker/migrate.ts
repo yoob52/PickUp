@@ -34,6 +34,21 @@ export function migrateSchema(db: SqliteDatabase): void {
   db.transaction(() => {
     for (const migration of MIGRATIONS) {
       if (migration.version > from) {
+        if (migration.version === 11) {
+          const cols = new Set(
+            (
+              db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[]
+            ).map((col) => col.name),
+          );
+          if (!cols.has("priority"))
+            db.exec(
+              "ALTER TABLE tasks ADD COLUMN priority INTEGER DEFAULT NULL CHECK (priority IS NULL OR priority IN (0, 1, 2, 3))",
+            );
+          if (!cols.has("eta_at"))
+            db.exec(
+              "ALTER TABLE tasks ADD COLUMN eta_at INTEGER DEFAULT NULL CHECK (eta_at IS NULL OR eta_at > 0)",
+            );
+        }
         db.exec(migration.sql);
         if (migration.version === 3) initializeSync(db);
       }

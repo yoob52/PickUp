@@ -52,6 +52,8 @@ function task(
 ): TaskSummary {
   return {
     note: "",
+    priority: null,
+    etaAt: null,
     status: "todo",
     waitReason: "",
     checkBackAt: null,

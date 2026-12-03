@@ -54,7 +54,12 @@ import {
   type SqliteDatabase,
   type TaskRow,
 } from "./rows";
-import { canTransition, isEndedStatus, type TaskStatus } from "../shared/task";
+import {
+  canTransition,
+  isEndedStatus,
+  type TaskPriority,
+  type TaskStatus,
+} from "../shared/task";
 
 export type AppStateRow = {
   revision: number;
@@ -153,6 +158,8 @@ function breakpointHashFields(
 type TaskUpdate = {
   title?: string;
   note?: string;
+  priority?: TaskPriority | null;
+  etaAt?: number | null;
   status?: "todo" | "doing" | "paused" | "waiting" | "done" | "cancelled";
   waitReason?: string;
   checkBackAt?: number | null;
@@ -171,6 +178,9 @@ function touchTask(
   const columns: [string, unknown][] = [];
   if (update.title !== undefined) columns.push(["title", update.title]);
   if (update.note !== undefined) columns.push(["note", update.note]);
+  if (update.priority !== undefined)
+    columns.push(["priority", update.priority]);
+  if (update.etaAt !== undefined) columns.push(["eta_at", update.etaAt]);
   if (update.status !== undefined) columns.push(["status", update.status]);
   if (update.waitReason !== undefined)
     columns.push(["wait_reason", update.waitReason]);
@@ -250,7 +260,7 @@ export function createCommands(
   function findCurrentTask(): TaskRow | undefined {
     return db
       .prepare(
-        `SELECT id, title, note, status, wait_reason, check_back_at, created_at, updated_at,
+        `SELECT id, title, note, priority, eta_at, status, wait_reason, check_back_at, created_at, updated_at,
                 status_changed_at, status_revision, ended_at, version,
                 (SELECT count(*) FROM breakpoints b WHERE b.task_id = t.id) AS breakpoint_count,
                 (SELECT b.seq FROM breakpoints b WHERE b.task_id = t.id ORDER BY b.hlc DESC, b.id DESC LIMIT 1)
@@ -335,20 +345,39 @@ export function createCommands(
     (raw: unknown): Committed<CreateTaskValue> => {
       const input = parseInput(createTaskSchema, raw);
       const type: CommandType = "createTask";
-      const hash = payloadHash(type, [
-        input.title,
-        input.note,
-        input.draftVersion ?? null,
-      ]);
+      const priority = input.priority ?? null;
+      const etaAt = input.etaAt ?? null;
+      const hash = payloadHash(
+        type,
+        priority === null && etaAt === null
+          ? [input.title, input.note, input.draftVersion ?? null]
+          : [
+              input.title,
+              input.note,
+              input.draftVersion ?? null,
+              priority,
+              etaAt,
+            ],
+      );
       const prior = findReceipt<CreateTaskValue>(input.commandId, type, hash);
       if (prior) return prior;
       const now = Date.now();
       const taskId = globalThis.crypto.randomUUID();
       const revision = bumpRevision(db);
       db.prepare(
-        `INSERT INTO tasks(id, title, note, status, created_at, updated_at, status_changed_at, status_revision)
-       VALUES(?, ?, ?, 'todo', ?, ?, ?, ?)`,
-      ).run(taskId, input.title, input.note, now, now, now, revision);
+        `INSERT INTO tasks(id, title, note, priority, eta_at, status, created_at, updated_at, status_changed_at, status_revision)
+       VALUES(?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?)`,
+      ).run(
+        taskId,
+        input.title,
+        input.note,
+        priority,
+        etaAt,
+        now,
+        now,
+        now,
+        revision,
+      );
       insertTransition(db, taskId, null, "todo", now, revision);
       let draftCleared = false;
       if (input.draftVersion !== undefined) {
@@ -371,12 +400,24 @@ export function createCommands(
     (raw: unknown): Committed<UpdateTaskValue> => {
       const input = parseInput(updateTaskSchema, raw);
       const type: CommandType = "updateTask";
-      const hash = payloadHash(type, [
-        input.taskId,
-        input.expectedVersion,
-        input.title,
-        input.note ?? null,
-      ]);
+      const hash = payloadHash(
+        type,
+        input.priority === undefined && input.etaAt === undefined
+          ? [
+              input.taskId,
+              input.expectedVersion,
+              input.title,
+              input.note ?? null,
+            ]
+          : [
+              input.taskId,
+              input.expectedVersion,
+              input.title,
+              input.note ?? null,
+              input.priority === undefined ? "unset" : input.priority,
+              input.etaAt === undefined ? "unset" : input.etaAt,
+            ],
+      );
       const prior = findReceipt<UpdateTaskValue>(input.commandId, type, hash);
       if (prior) return prior;
       const now = Date.now();
@@ -388,7 +429,9 @@ export function createCommands(
         );
       const changed =
         task.title !== input.title ||
-        (input.note !== undefined && task.note !== input.note);
+        (input.note !== undefined && task.note !== input.note) ||
+        (input.priority !== undefined && task.priority !== input.priority) ||
+        (input.etaAt !== undefined && task.eta_at !== input.etaAt);
       if (!changed)
         return commitNoop(
           input.commandId,
@@ -398,7 +441,17 @@ export function createCommands(
           now,
         );
       const revision = bumpRevision(db);
-      touchTask(db, task.id, { title: input.title, note: input.note }, now);
+      touchTask(
+        db,
+        task.id,
+        {
+          title: input.title,
+          note: input.note,
+          priority: input.priority,
+          etaAt: input.etaAt,
+        },
+        now,
+      );
       const value: UpdateTaskValue = { type, taskId: task.id, changed: true };
       writeReceipt(input.commandId, type, hash, value, now, revision);
       return { value, revision };
