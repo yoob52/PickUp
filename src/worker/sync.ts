@@ -215,19 +215,58 @@ function flushLocalChanges(
     let payload: SyncChange["payload"];
     let entityId = item.entity_id;
     switch (item.entity) {
-      case "task-content":
-        payload = db
+      case "task-content": {
+        const row = db
           .prepare(
             hasPriorityEta
               ? "SELECT title, note, priority, eta_at, created_at, updated_at FROM tasks WHERE id = ?"
               : "SELECT title, note, created_at, updated_at FROM tasks WHERE id = ?",
           )
-          .get(entityId) as z.infer<typeof content>;
+          .get(entityId) as {
+          title: string;
+          note: string;
+          priority?: 0 | 1 | 2 | 3 | null;
+          eta_at?: number | null;
+          created_at: number;
+          updated_at: number;
+        };
+        const out: z.infer<typeof content> = {
+          title: row.title,
+          note: row.note,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        };
+        if (hasPriorityEta) {
+          const hadPriority =
+            row.priority !== null && row.priority !== undefined
+              ? true
+              : Boolean(
+                  db
+                    .prepare(
+                      "SELECT 1 FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_extract(payload, '$.priority') IS NOT NULL LIMIT 1",
+                    )
+                    .get(entityId),
+                );
+          const hadEta =
+            row.eta_at !== null && row.eta_at !== undefined
+              ? true
+              : Boolean(
+                  db
+                    .prepare(
+                      "SELECT 1 FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_extract(payload, '$.eta_at') IS NOT NULL LIMIT 1",
+                    )
+                    .get(entityId),
+                );
+          if (hadPriority) out.priority = row.priority ?? null;
+          if (hadEta) out.eta_at = row.eta_at ?? null;
+        }
+        payload = out;
         db.prepare("UPDATE tasks SET content_hlc = ? WHERE id = ?").run(
           hlc,
           entityId,
         );
         break;
+      }
       case "task-status":
         payload = db
           .prepare(
@@ -361,6 +400,9 @@ function latest(
 }
 
 function materializeTasks(db: SqliteDatabase, ids: Set<string>): void {
+  const hasPriorityEta = (
+    db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[]
+  ).some((col) => col.name === "priority");
   const starts = db
     .prepare(
       "SELECT entity_id, hlc FROM sync_changes WHERE entity = 'task-status' AND json_extract(payload, '$.status') = 'doing' ORDER BY hlc ASC, entity_id DESC",
@@ -388,7 +430,9 @@ function materializeTasks(db: SqliteDatabase, ids: Set<string>): void {
       : s.status_changed_at;
     const prior = db
       .prepare(
-        "SELECT content_hlc, status_hlc, updated_at, status, status_changed_at FROM tasks WHERE id = ?",
+        hasPriorityEta
+          ? "SELECT content_hlc, status_hlc, updated_at, status, status_changed_at, priority, eta_at FROM tasks WHERE id = ?"
+          : "SELECT content_hlc, status_hlc, updated_at, status, status_changed_at FROM tasks WHERE id = ?",
       )
       .get(id) as
       | {
@@ -397,6 +441,8 @@ function materializeTasks(db: SqliteDatabase, ids: Set<string>): void {
           updated_at: number;
           status: string;
           status_changed_at: number;
+          priority?: number | null;
+          eta_at?: number | null;
         }
       | undefined;
     const { updated_at: updatedAt } = db
@@ -422,6 +468,37 @@ function materializeTasks(db: SqliteDatabase, ids: Set<string>): void {
       continue;
     }
     const c = title.payload;
+    let resolvedPriority: number | null;
+    if (c.priority !== undefined) {
+      resolvedPriority = c.priority;
+    } else {
+      const latestWithPriority = db
+        .prepare(
+          "SELECT payload FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_type(payload, '$.priority') IS NOT NULL ORDER BY hlc DESC, id DESC LIMIT 1",
+        )
+        .get(id) as { payload: string } | undefined;
+      resolvedPriority = latestWithPriority
+        ? ((
+            JSON.parse(latestWithPriority.payload) as {
+              priority?: number | null;
+            }
+          ).priority ?? null)
+        : (prior?.priority ?? null);
+    }
+    let resolvedEta: number | null;
+    if (c.eta_at !== undefined) {
+      resolvedEta = c.eta_at;
+    } else {
+      const latestWithEta = db
+        .prepare(
+          "SELECT payload FROM sync_changes WHERE entity = 'task-content' AND entity_id = ? AND json_type(payload, '$.eta_at') IS NOT NULL ORDER BY hlc DESC, id DESC LIMIT 1",
+        )
+        .get(id) as { payload: string } | undefined;
+      resolvedEta = latestWithEta
+        ? ((JSON.parse(latestWithEta.payload) as { eta_at?: number | null })
+            .eta_at ?? null)
+        : (prior?.eta_at ?? null);
+    }
     db.prepare(
       `INSERT INTO tasks(id, title, note, priority, eta_at, created_at, updated_at, content_hlc, status_hlc,
       status, wait_reason, check_back_at, status_changed_at, status_revision, ended_at)
@@ -436,8 +513,8 @@ function materializeTasks(db: SqliteDatabase, ids: Set<string>): void {
       id,
       c.title,
       c.note,
-      c.priority ?? null,
-      c.eta_at ?? null,
+      resolvedPriority,
+      resolvedEta,
       c.created_at,
       updatedAt,
       title.hlc,
