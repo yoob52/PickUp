@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   BrowserWindow,
   Menu,
@@ -111,7 +113,36 @@ export function createDesktop(options: Options): DesktopHost {
   let loginApplied = false;
   let boundsTimer: NodeJS.Timeout | undefined;
   let etaReminderTimer: NodeJS.Timeout | undefined;
-  const sentEtaReminders = new Set<string>();
+  const reminderFile = join(app.getPath("userData"), "eta-reminders-sent.json");
+  const sentEtaReminders = new Map<string, number>();
+  try {
+    const raw = JSON.parse(readFileSync(reminderFile, "utf8")) as Record<
+      string,
+      number
+    >;
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    for (const [k, eta] of Object.entries(raw)) {
+      if (typeof eta === "number" && eta >= cutoff) {
+        sentEtaReminders.set(k, eta);
+      }
+    }
+  } catch {
+    // Missing or unreadable reminder cache starts empty.
+  }
+
+  function persistSentEtaReminders(now: number): void {
+    const cutoff = now - 24 * 60 * 60 * 1000;
+    const obj: Record<string, number> = {};
+    for (const [k, eta] of sentEtaReminders) {
+      if (eta >= cutoff) obj[k] = eta;
+      else sentEtaReminders.delete(k);
+    }
+    try {
+      writeFileSync(reminderFile, JSON.stringify(obj), "utf8");
+    } catch {
+      // Non-fatal: in-memory deduplication remains active for this session.
+    }
+  }
   let flushingCapture = false;
   const kinds = new WeakMap<BrowserWindow, WindowKind>();
 
@@ -603,10 +634,12 @@ export function createDesktop(options: Options): DesktopHost {
     const now = Date.now();
     const tasks = snapshot.value.unfinished;
     if (Notification.isSupported()) {
+      let sentAny = false;
       for (const task of dueEtaReminders(tasks, now)) {
         const key = `${task.id}:${task.etaAt}`;
         if (sentEtaReminders.has(key)) continue;
-        sentEtaReminders.add(key);
+        sentEtaReminders.set(key, task.etaAt ?? now);
+        sentAny = true;
         const mins = Math.max(
           1,
           Math.round(((task.etaAt ?? now) - now) / 60_000),
@@ -625,6 +658,7 @@ export function createDesktop(options: Options): DesktopHost {
         });
         notification.show();
       }
+      if (sentAny) persistSentEtaReminders(now);
     }
     const next = nextEtaReminderAt(tasks, now);
     if (next !== null) {
