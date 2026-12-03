@@ -142,11 +142,39 @@ export function DateTimePicker({
   }
 
   function stepHour(delta: number) {
-    setHour((h) => (h + delta + 24) % 24);
+    const next = new Date(
+      draftDate.getFullYear(),
+      draftDate.getMonth(),
+      draftDate.getDate(),
+      hour + delta,
+      minute,
+      0,
+      0,
+    );
+    const nextDay = startOfDay(next);
+    setDraftDate(nextDay);
+    setViewYear(nextDay.getFullYear());
+    setViewMonth(nextDay.getMonth());
+    setHour(next.getHours());
+    setMinute(next.getMinutes());
   }
 
   function stepMinute(delta: number) {
-    setMinute((m) => (m + delta + 60) % 60);
+    const next = new Date(
+      draftDate.getFullYear(),
+      draftDate.getMonth(),
+      draftDate.getDate(),
+      hour,
+      minute + delta,
+      0,
+      0,
+    );
+    const nextDay = startOfDay(next);
+    setDraftDate(nextDay);
+    setViewYear(nextDay.getFullYear());
+    setViewMonth(nextDay.getMonth());
+    setHour(next.getHours());
+    setMinute(next.getMinutes());
   }
 
   function commit(d: Date, h: number, m: number) {
