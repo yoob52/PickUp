@@ -13,9 +13,17 @@ const status = z.enum([
   "done",
   "cancelled",
 ]);
+const priority = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+]);
 const content = z.strictObject({
   title: z.string().refine((value) => value.trim().length > 0),
   note: z.string(),
+  priority: priority.nullable().optional(),
+  eta_at: timestamp.nullable().optional(),
   created_at: timestamp,
   updated_at: timestamp,
 });
@@ -198,6 +206,9 @@ function flushLocalChanges(
     (device.last_hlc === null || observed.hlc > device.last_hlc)
       ? receive(device.last_hlc, observed.hlc, device.id, now)
       : device.last_hlc;
+  const hasPriorityEta = (
+    db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[]
+  ).some((col) => col.name === "priority");
   for (const item of dirty) {
     const hlc = tick(last, device.id, now);
     last = hlc;
@@ -207,7 +218,9 @@ function flushLocalChanges(
       case "task-content":
         payload = db
           .prepare(
-            "SELECT title, note, created_at, updated_at FROM tasks WHERE id = ?",
+            hasPriorityEta
+              ? "SELECT title, note, priority, eta_at, created_at, updated_at FROM tasks WHERE id = ?"
+              : "SELECT title, note, created_at, updated_at FROM tasks WHERE id = ?",
           )
           .get(entityId) as z.infer<typeof content>;
         db.prepare("UPDATE tasks SET content_hlc = ? WHERE id = ?").run(
@@ -410,10 +423,11 @@ function materializeTasks(db: SqliteDatabase, ids: Set<string>): void {
     }
     const c = title.payload;
     db.prepare(
-      `INSERT INTO tasks(id, title, note, created_at, updated_at, content_hlc, status_hlc,
+      `INSERT INTO tasks(id, title, note, priority, eta_at, created_at, updated_at, content_hlc, status_hlc,
       status, wait_reason, check_back_at, status_changed_at, status_revision, ended_at)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET title=excluded.title, note=excluded.note, created_at=excluded.created_at,
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET title=excluded.title, note=excluded.note, priority=excluded.priority,
+      eta_at=excluded.eta_at, created_at=excluded.created_at,
       updated_at=excluded.updated_at, content_hlc=excluded.content_hlc, status_hlc=excluded.status_hlc,
       status=excluded.status, wait_reason=excluded.wait_reason, check_back_at=excluded.check_back_at,
       status_changed_at=excluded.status_changed_at, status_revision=excluded.status_revision,
@@ -422,6 +436,8 @@ function materializeTasks(db: SqliteDatabase, ids: Set<string>): void {
       id,
       c.title,
       c.note,
+      c.priority ?? null,
+      c.eta_at ?? null,
       c.created_at,
       updatedAt,
       title.hlc,

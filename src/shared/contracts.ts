@@ -7,7 +7,12 @@ import type {
   NotionReply,
 } from "./notion-contracts";
 import type { ObsidianInput, ObsidianReply } from "./obsidian-contracts";
-import { TASK_STATUSES, type StatusCounts, type TaskStatus } from "./task";
+import {
+  TASK_STATUSES,
+  type StatusCounts,
+  type TaskPriority,
+  type TaskStatus,
+} from "./task";
 import type { UpdateOffer } from "./releases";
 
 /* ------------------------------------------------------------------ 通用 */
@@ -46,6 +51,13 @@ export type Page<T> = {
 };
 
 export const taskStatusSchema = z.enum(TASK_STATUSES);
+export const taskPrioritySchema = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+]);
+export const etaAtSchema = z.number().int().positive();
 
 /** 输入长度上是工程限制，不是产品硬上限；变更需同步文档。 */
 export const TITLE_MAX_LENGTH = 300;
@@ -84,6 +96,10 @@ export const createTaskSchema = z
     commandId: commandIdSchema,
     title: z.string().trim().min(1, "请填写任务标题").max(TITLE_MAX_LENGTH),
     note: textField(NOTE_MAX_LENGTH).default(""),
+    /** 任务优先级：0=P0, 1=P1, 2=P2, 3=P3；省略或 null 表示不设置。 */
+    priority: taskPrioritySchema.nullable().optional(),
+    /** 预计截止时间（UTC 毫秒）；省略或 null 表示不设置。 */
+    etaAt: etaAtSchema.nullable().optional(),
     /** 提交时所在的草稿版本；匹配则同事务清空草稿。 */
     draftVersion: z.number().int().min(0).optional(),
   })
@@ -98,6 +114,10 @@ export const updateTaskSchema = z
     title: z.string().trim().min(1, "请填写任务标题").max(TITLE_MAX_LENGTH),
     /** 省略表示不修改备注；传空字符串表示清空备注。 */
     note: textField(NOTE_MAX_LENGTH).optional(),
+    /** 省略表示不修改优先级；传 null 表示清除优先级。 */
+    priority: taskPrioritySchema.nullable().optional(),
+    /** 省略表示不修改 ETA；传 null 表示清除 ETA。 */
+    etaAt: etaAtSchema.nullable().optional(),
   })
   .strict();
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
@@ -226,6 +246,7 @@ export const preferencesSchema = z
     widgetBounds: widgetBoundsSchema.nullable(),
     launchAtLogin: z.boolean(),
     accelerator: z.string().min(1).max(64),
+    etaReminderEnabled: z.boolean(),
   })
   .strict();
 export type Preferences = z.infer<typeof preferencesSchema>;
@@ -237,6 +258,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   widgetBounds: null,
   launchAtLogin: false,
   accelerator: "Control+Alt+N",
+  etaReminderEnabled: true,
 };
 
 export const preferencePatchSchema = preferencesSchema
@@ -330,6 +352,8 @@ export type TaskSummary = {
   id: string;
   title: string;
   note: string;
+  priority: TaskPriority | null;
+  etaAt: number | null;
   status: TaskStatus;
   waitReason: string;
   /** 等待中任务的回看时间；其他状态恒为 null。 */

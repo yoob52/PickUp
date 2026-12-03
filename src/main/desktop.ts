@@ -1,6 +1,7 @@
 import {
   BrowserWindow,
   Menu,
+  Notification,
   Tray,
   app,
   globalShortcut,
@@ -21,8 +22,14 @@ import type {
   UpdatePreferenceValue,
   WindowAction,
   WindowActionValue,
+  WorkspaceSnapshot,
 } from "../shared/contracts";
 import { DEFAULT_PREFERENCES } from "../shared/contracts";
+import {
+  TASK_PRIORITY_LABEL,
+  dueEtaReminders,
+  nextEtaReminderAt,
+} from "../shared/task";
 import type { StoreClient } from "./worker-client";
 import {
   defaultWidgetBounds,
@@ -64,6 +71,7 @@ type Options = {
 const PREPARE_CLOSE_TIMEOUT_MS = 2_500;
 const BOUNDS_SAVE_MS = 400;
 const EXPANDED_HEIGHT = 248;
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 function windowResult(action: WindowAction): Result<WindowActionValue> {
   return { ok: true, value: { type: "window", action }, revision: 0 };
@@ -102,6 +110,8 @@ export function createDesktop(options: Options): DesktopHost {
   let acceleratorRegistered = false;
   let loginApplied = false;
   let boundsTimer: NodeJS.Timeout | undefined;
+  let etaReminderTimer: NodeJS.Timeout | undefined;
+  const sentEtaReminders = new Set<string>();
   let flushingCapture = false;
   const kinds = new WeakMap<BrowserWindow, WindowKind>();
 
@@ -575,7 +585,57 @@ export function createDesktop(options: Options): DesktopHost {
       input.patch.widgetBounds !== undefined
     )
       await ensureWidget(values);
+    if (input.patch.etaReminderEnabled !== undefined)
+      void refreshEtaReminders();
     return saved;
+  }
+
+  async function refreshEtaReminders(): Promise<void> {
+    clearTimeout(etaReminderTimer);
+    etaReminderTimer = undefined;
+    if (quitting || e2eMode) return;
+    const prefs = await readPreferences();
+    if (!prefs.values.etaReminderEnabled) return;
+    const snapshot = await store.send<WorkspaceSnapshot>({
+      kind: "getWorkspaceSnapshot",
+    });
+    if (!snapshot.ok) return;
+    const now = Date.now();
+    const tasks = snapshot.value.unfinished;
+    if (Notification.isSupported()) {
+      for (const task of dueEtaReminders(tasks, now)) {
+        const key = `${task.id}:${task.etaAt}`;
+        if (sentEtaReminders.has(key)) continue;
+        sentEtaReminders.add(key);
+        const mins = Math.max(
+          1,
+          Math.round(((task.etaAt ?? now) - now) / 60_000),
+        );
+        const prefix =
+          task.priority !== null
+            ? `${TASK_PRIORITY_LABEL[task.priority]} `
+            : "";
+        const notification = new Notification({
+          title: `${prefix}任务即将到期`,
+          body: `${task.title}（距离 ETA 还有约 ${mins} 分钟）`,
+          silent: false,
+        });
+        notification.on("click", () => {
+          void showMain();
+        });
+        notification.show();
+      }
+    }
+    const next = nextEtaReminderAt(tasks, now);
+    if (next !== null) {
+      const delay = Math.min(
+        Math.max(next - Date.now(), 1_000),
+        MAX_TIMER_DELAY_MS,
+      );
+      etaReminderTimer = setTimeout(() => {
+        void refreshEtaReminders();
+      }, delay);
+    }
   }
 
   async function getDesktopState(): Promise<Result<DesktopState>> {
@@ -625,6 +685,7 @@ export function createDesktop(options: Options): DesktopHost {
       }
     }
     clearTimeout(boundsTimer);
+    clearTimeout(etaReminderTimer);
     if (widget && !widget.isDestroyed()) await persistWidgetBounds();
     if (registeredAccelerator) globalShortcut.unregisterAll();
     acceleratorRegistered = false;
@@ -645,6 +706,10 @@ export function createDesktop(options: Options): DesktopHost {
     if (!e2eMode) main?.show();
     createTray();
     listenSystem();
+    store.onStateChanged(() => {
+      void refreshEtaReminders();
+    });
+    void refreshEtaReminders();
   }
 
   return {

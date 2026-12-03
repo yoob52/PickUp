@@ -12,7 +12,12 @@ import {
   TITLE_MAX_LENGTH,
   type TaskSummary,
 } from "../../../shared/contracts";
-import { TASK_STATUS_LABEL } from "../../../shared/task";
+import {
+  TASK_PRIORITIES,
+  TASK_PRIORITY_LABEL,
+  TASK_STATUS_LABEL,
+  type TaskPriority,
+} from "../../../shared/task";
 import {
   createPending,
   emptyBreakpoint,
@@ -20,6 +25,13 @@ import {
   taskRef,
 } from "../lib/command";
 import { formatDateTime } from "../lib/format";
+import { DateTimePicker } from "../ui/DateTimePicker";
+import {
+  EtaBadge,
+  PriorityBadge,
+  computeEtaPreset,
+  useNowTick,
+} from "../ui/PriorityEtaBadges";
 import { Button, Field, StatusDot } from "../ui/primitives";
 import { Modal } from "../ui/Modal";
 
@@ -52,6 +64,7 @@ export function TaskDetailDialog({
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const now = useNowTick();
   const [bp, setBp] = useState<BreakpointDraft>(emptyBreakpoint());
   const seq = useRef(0);
   const editingRef = useRef(false);
@@ -64,7 +77,9 @@ export function TaskDetailDialog({
         taskId: string;
         expectedVersion: number;
         title: string;
-        note: string;
+        note?: string;
+        priority?: TaskPriority | null;
+        etaAt?: number | null;
       }>(),
     );
   const pendingAction = useRef(createPending<{ commandId: string }>());
@@ -190,6 +205,53 @@ export function TaskDetailDialog({
     }
   }
 
+  async function saveMeta(patch: {
+    priority?: TaskPriority | null;
+    etaAt?: number | null;
+  }) {
+    if (!detail || busy) return;
+    setBusy(true);
+    const input = pendingUpdate.current.take(
+      (commandId) => ({
+        commandId,
+        taskId: detail.task.id,
+        expectedVersion: detail.task.version,
+        title: detail.task.title,
+        priority: patch.priority,
+        etaAt: patch.etaAt,
+      }),
+      (current) =>
+        current.expectedVersion === detail.task.version &&
+        current.priority === patch.priority &&
+        current.etaAt === patch.etaAt,
+    );
+    try {
+      const result = await invokeCommand(input.commandId, () =>
+        window.pickup.updateTask(input),
+      );
+      if (!result.ok) {
+        setError(result.message);
+        onNotice(result.message, "error");
+        if (result.code === "STATE_CONFLICT") {
+          pendingUpdate.current.clear();
+          await load("full");
+        }
+        return;
+      }
+      pendingUpdate.current.clear();
+      const refreshed = await onRefresh();
+      await load("full");
+      if (result.value.changed) {
+        onNotice(
+          refreshed ? "优先级与 ETA 已更新。" : "已保存，但界面未刷新。",
+          refreshed ? "ok" : "error",
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function savePoint() {
     if (!detail || busy) return;
     setBusy(true);
@@ -304,7 +366,9 @@ export function TaskDetailDialog({
       {task ? (
         <div className="detail-status">
           <StatusDot status={task.status} />
-          {TASK_STATUS_LABEL[task.status]}
+          <span>{TASK_STATUS_LABEL[task.status]}</span>
+          <PriorityBadge priority={task.priority} showName />
+          {unfinished ? <EtaBadge etaAt={task.etaAt} now={now} /> : null}
         </div>
       ) : null}
       {error ? (
@@ -476,6 +540,91 @@ export function TaskDetailDialog({
             </section>
           </div>
           <aside className="detail-side">
+            {unfinished && task ? (
+              <div className="detail-meta-block">
+                <div className="detail-meta-head">
+                  <label>优先级</label>
+                  {task.priority !== null ? (
+                    <button
+                      type="button"
+                      className="meta-clear-link"
+                      disabled={busy}
+                      onClick={() => void saveMeta({ priority: null })}
+                    >
+                      清除
+                    </button>
+                  ) : null}
+                </div>
+                <div
+                  className="detail-prio-row"
+                  role="group"
+                  aria-label="修改优先级"
+                >
+                  {TASK_PRIORITIES.map((level) => {
+                    const selected = task.priority === level;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={selected}
+                        className={`detail-prio-btn is-p${level}${selected ? " is-selected" : ""}`}
+                        onClick={() =>
+                          void saveMeta({ priority: selected ? null : level })
+                        }
+                      >
+                        {TASK_PRIORITY_LABEL[level]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="detail-meta-head" style={{ marginTop: 14 }}>
+                  <label>预计截止（ETA）</label>
+                  {task.etaAt !== null ? (
+                    <button
+                      type="button"
+                      className="meta-clear-link"
+                      disabled={busy}
+                      onClick={() => void saveMeta({ etaAt: null })}
+                    >
+                      清除
+                    </button>
+                  ) : null}
+                </div>
+                <DateTimePicker
+                  value={task.etaAt}
+                  disabled={busy}
+                  placeholder="设置预计截止时间"
+                  onChange={(next) => void saveMeta({ etaAt: next })}
+                />
+                <div className="detail-eta-shortcuts">
+                  <button
+                    type="button"
+                    className="detail-eta-btn"
+                    disabled={busy}
+                    onClick={() => {
+                      const base = Math.max(
+                        task.etaAt ?? Date.now(),
+                        Date.now(),
+                      );
+                      void saveMeta({ etaAt: base + 2 * 60 * 60 * 1000 });
+                    }}
+                  >
+                    {task.etaAt !== null ? "顺延 2 小时" : "2 小时内"}
+                  </button>
+                  <button
+                    type="button"
+                    className="detail-eta-btn"
+                    disabled={busy}
+                    onClick={() =>
+                      void saveMeta({ etaAt: computeEtaPreset("tomorrow") })
+                    }
+                  >
+                    明天 10:00
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <label>创建时间</label>
             <div className="side-stat">
               {task ? formatDateTime(task.createdAt) : ""}

@@ -138,6 +138,25 @@ export function SettingsDialog({
           )
         }
       />
+      <ToggleRow
+        title="ETA 到期前提醒"
+        detail={
+          values?.etaReminderEnabled
+            ? "任务距预计截止前 30 分钟时发送一次桌面系统通知，不弹窗打断输入。"
+            : "已关闭。仅在主界面用标识提示临近或已逾期任务。"
+        }
+        on={values?.etaReminderEnabled ?? true}
+        disabled={!values || busy}
+        label="切换 ETA 到期前提醒"
+        onToggle={() =>
+          void patch(
+            { etaReminderEnabled: !values?.etaReminderEnabled },
+            values?.etaReminderEnabled
+              ? "已关闭 ETA 到期前提醒。"
+              : "已开启 ETA 到期前提醒。",
+          )
+        }
+      />
       <div className="toggle-row">
         <div>
           <strong>快速记录快捷键</strong>

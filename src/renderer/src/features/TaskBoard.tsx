@@ -1,15 +1,23 @@
-import { useMemo } from "react";
-import { ArrowUpRight, Play } from "lucide-react";
+import { useMemo, useState } from "react";
+import { AlertTriangle, ArrowDownUp, ArrowUpRight, Play } from "lucide-react";
 import type { Page, TaskSummary } from "../../../shared/contracts";
 import type { TaskStatus } from "../../../shared/task";
-import { TASK_STATUS_LABEL } from "../../../shared/task";
+import {
+  TASK_STATUS_LABEL,
+  compareTasksByUrgency,
+  getEtaUrgency,
+  isUrgentTask,
+} from "../../../shared/task";
 import { formatDateTime, nextStepText } from "../lib/format";
+import { EtaBadge, PriorityBadge, useNowTick } from "../ui/PriorityEtaBadges";
 import {
   EmptyState,
   IconButton,
   StatusDot,
   StatusMark,
 } from "../ui/primitives";
+
+type SortMode = "urgency" | "recent";
 
 export type ListFilter = "unfinished" | "todo" | "paused" | "waiting" | "ended";
 
@@ -42,18 +50,62 @@ export function TaskBoard({
   onStart,
   onLoadMore,
 }: Props) {
+  const [sortMode, setSortMode] = useState<SortMode>("urgency");
+  const [onlyUrgent, setOnlyUrgent] = useState(false);
+  const now = useNowTick();
+
+  const urgentStats = useMemo(() => {
+    let overdue = 0;
+    let p0 = 0;
+    let imminent = 0;
+    let total = 0;
+    for (const task of unfinished) {
+      if (!isUrgentTask(task, now)) continue;
+      total += 1;
+      const u = getEtaUrgency(task.etaAt, now);
+      if (u === "overdue") overdue += 1;
+      else if (u === "imminent") imminent += 1;
+      if (task.priority === 0) p0 += 1;
+    }
+    return { overdue, p0, imminent, total };
+  }, [unfinished, now]);
+
   const items = useMemo(() => {
     if (filter === "ended") return ended?.items ?? [];
-    if (filter === "unfinished") return unfinished;
-    return unfinished.filter((task) => task.status === filter);
-  }, [ended, filter, unfinished]);
+    let base =
+      filter === "unfinished"
+        ? unfinished
+        : unfinished.filter((task) => task.status === filter);
+    if (onlyUrgent) {
+      base = base.filter((task) => isUrgentTask(task, now));
+    }
+    if (sortMode === "urgency") {
+      return [...base].sort((a, b) => compareTasksByUrgency(a, b, now));
+    }
+    return base;
+  }, [ended, filter, onlyUrgent, sortMode, unfinished, now]);
+
+  const topUrgentTask = useMemo(() => {
+    if (urgentStats.total === 0) return null;
+    const sorted = unfinished
+      .filter((t) => isUrgentTask(t, now))
+      .sort((a, b) => compareTasksByUrgency(a, b, now));
+    return sorted[0] ?? null;
+  }, [unfinished, urgentStats.total, now]);
 
   const meta =
     filter === "ended"
       ? ended
         ? `${ended.items.length} / ${ended.total} 条已结束`
         : "正在读取已结束事项"
-      : `${items.length} 条记录 / ${labelOf(filter)}`;
+      : `${items.length} 条记录 / ${onlyUrgent ? "仅看紧急" : labelOf(filter)}`;
+
+  const urgentParts: string[] = [];
+  if (urgentStats.overdue > 0)
+    urgentParts.push(`${urgentStats.overdue} 条已逾期`);
+  if (urgentStats.p0 > 0) urgentParts.push(`${urgentStats.p0} 条 P0`);
+  if (urgentStats.imminent > 0)
+    urgentParts.push(`${urgentStats.imminent} 条 2 小时内到期`);
 
   return (
     <article className="task-board">
@@ -62,35 +114,88 @@ export function TaskBoard({
           <h3>所有线程</h3>
           <span className="section-meta">{meta}</span>
         </div>
-        <div className="filter-tabs" role="tablist" aria-label="任务筛选">
-          {FILTERS.map((item) => (
+        <div className="board-controls">
+          {filter !== "ended" ? (
             <button
-              key={item.id}
               type="button"
-              role="tab"
-              aria-selected={filter === item.id}
-              className={
-                filter === item.id ? "filter-tab active" : "filter-tab"
+              className="sort-toggle"
+              title="切换排序方式"
+              onClick={() =>
+                setSortMode((m) => (m === "urgency" ? "recent" : "urgency"))
               }
-              onClick={() => onFilter(item.id)}
             >
-              {item.label}
+              <ArrowDownUp size={12} aria-hidden="true" />
+              <span>{sortMode === "urgency" ? "紧急度优先" : "最近更新"}</span>
             </button>
-          ))}
+          ) : null}
+          <div className="filter-tabs" role="tablist" aria-label="任务筛选">
+            {FILTERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === item.id && !onlyUrgent}
+                className={
+                  filter === item.id && !onlyUrgent
+                    ? "filter-tab active"
+                    : "filter-tab"
+                }
+                onClick={() => {
+                  setOnlyUrgent(false);
+                  onFilter(item.id);
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
+      {filter !== "ended" && urgentStats.total > 0 ? (
+        <div className="urgent-strip" role="status">
+          <div className="urgent-strip-main">
+            <AlertTriangle
+              size={14}
+              className="urgent-strip-icon"
+              aria-hidden="true"
+            />
+            <span>{urgentParts.join(" · ")}</span>
+          </div>
+          <div className="urgent-strip-actions">
+            <button
+              type="button"
+              className={`urgent-strip-btn${onlyUrgent ? " is-active" : ""}`}
+              onClick={() => setOnlyUrgent((v) => !v)}
+            >
+              {onlyUrgent ? "显示全部" : "仅看紧急"}
+            </button>
+            {topUrgentTask ? (
+              <button
+                type="button"
+                className="urgent-strip-btn is-primary"
+                onClick={() => onOpen(topUrgentTask)}
+              >
+                查看最紧急
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       <div className="task-list">
         {items.length === 0 ? (
           <EmptyState>
             {endedLoading
               ? "正在读取列表…"
-              : "这里暂时没有记录。先记下一件新事。"}
+              : onlyUrgent
+                ? "当前筛选下没有紧急任务。"
+                : "这里暂时没有记录。先记下一件新事。"}
           </EmptyState>
         ) : (
           items.map((task) => (
             <TaskRow
               key={task.id}
               task={task}
+              now={now}
               onOpen={() => onOpen(task)}
               onStart={() => onStart(task)}
             />
@@ -108,10 +213,12 @@ export function TaskBoard({
 
 function TaskRow({
   task,
+  now,
   onOpen,
   onStart,
 }: {
   task: TaskSummary;
+  now: number;
   onOpen: () => void;
   onStart: () => void;
 }) {
@@ -123,10 +230,21 @@ function TaskRow({
     task.status === "todo" ||
     task.status === "paused" ||
     task.status === "waiting";
+  const ended = task.status === "done" || task.status === "cancelled";
+  const etaUrgency = ended ? null : getEtaUrgency(task.etaAt, now);
+  const tierClass = ended
+    ? ""
+    : task.priority === 0 || etaUrgency === "overdue"
+      ? " is-tier-critical"
+      : task.priority === 1 && etaUrgency === "imminent"
+        ? " is-tier-high"
+        : task.priority === 3
+          ? " is-tier-low"
+          : "";
 
   return (
     <article
-      className="task-row"
+      className={`task-row${tierClass}`}
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(event) => {
@@ -136,7 +254,9 @@ function TaskRow({
       <StatusDot status={task.status} />
       <div className="task-main">
         <div className="task-title">
-          <span>{task.title}</span>
+          <PriorityBadge priority={task.priority} />
+          <span className="task-title-text">{task.title}</span>
+          {!ended ? <EtaBadge etaAt={task.etaAt} now={now} /> : null}
           {task.externalLink?.provider === "notion" ? (
             <span className="notion-badge">Notion</span>
           ) : null}

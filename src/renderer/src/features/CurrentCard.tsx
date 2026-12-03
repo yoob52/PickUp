@@ -1,6 +1,7 @@
 import { Check, ListStart, Maximize2, Pause, Plus } from "lucide-react";
 import type { TaskSummary } from "../../../shared/contracts";
 import { nextStepText } from "../lib/format";
+import { EtaBadge, PriorityBadge, useNowTick } from "../ui/PriorityEtaBadges";
 import { Button, IconButton } from "../ui/primitives";
 
 type Props = {
@@ -20,6 +21,7 @@ export function CurrentCard({
   onComplete,
   onDetail,
 }: Props) {
+  const now = useNowTick();
   if (!current) {
     return (
       <article className="current-card is-empty">
@@ -54,7 +56,11 @@ export function CurrentCard({
   return (
     <article className="current-card">
       <div className="card-topline">
-        <div className="card-kicker">当前任务</div>
+        <div className="card-kicker-group">
+          <div className="card-kicker">当前任务</div>
+          <PriorityBadge priority={current.priority} />
+          <EtaBadge etaAt={current.etaAt} now={now} />
+        </div>
         <div className="card-id">进行中</div>
       </div>
       <div className="current-content">
