@@ -400,14 +400,24 @@ export function createCommands(
     (raw: unknown): Committed<UpdateTaskValue> => {
       const input = parseInput(updateTaskSchema, raw);
       const type: CommandType = "updateTask";
-      const hash = payloadHash(type, [
-        input.taskId,
-        input.expectedVersion,
-        input.title,
-        input.note ?? null,
-        input.priority === undefined ? "unset" : input.priority,
-        input.etaAt === undefined ? "unset" : input.etaAt,
-      ]);
+      const hash = payloadHash(
+        type,
+        input.priority === undefined && input.etaAt === undefined
+          ? [
+              input.taskId,
+              input.expectedVersion,
+              input.title,
+              input.note ?? null,
+            ]
+          : [
+              input.taskId,
+              input.expectedVersion,
+              input.title,
+              input.note ?? null,
+              input.priority === undefined ? "unset" : input.priority,
+              input.etaAt === undefined ? "unset" : input.etaAt,
+            ],
+      );
       const prior = findReceipt<UpdateTaskValue>(input.commandId, type, hash);
       if (prior) return prior;
       const now = Date.now();
