@@ -295,7 +295,20 @@ function TaskRow({
           </IconButton>
         ) : null}
       </div>
-      <StatusMark status={task.status} />
+      {ended && task.endedAt !== null ? (
+        <div className="task-end">
+          <StatusMark status={task.status} />
+          <time
+            className="task-ended-at"
+            dateTime={new Date(task.endedAt).toISOString()}
+          >
+            {task.status === "done" ? "完成于" : "取消于"}{" "}
+            {formatDateTime(task.endedAt)}
+          </time>
+        </div>
+      ) : (
+        <StatusMark status={task.status} />
+      )}
     </article>
   );
 }

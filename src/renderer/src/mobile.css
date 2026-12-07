@@ -254,8 +254,17 @@ html[data-host="mobile"] body {
   font-size: 15px;
 }
 
-[data-host="mobile"] .task-row > .status-mark {
+[data-host="mobile"] .task-row > .status-mark,
+[data-host="mobile"] .task-end {
   grid-column: 2;
+}
+
+[data-host="mobile"] .task-end {
+  justify-items: start;
+}
+
+[data-host="mobile"] .task-end .status-mark {
+  justify-self: start;
 }
 
 [data-host="mobile"] .task-row > .row-actions {
