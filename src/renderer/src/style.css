@@ -985,6 +985,23 @@ html[data-window="main"] #root {
   min-width: 68px;
 }
 
+.task-end {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.task-end .status-mark {
+  justify-self: end;
+}
+
+.task-ended-at {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .status-mark .status-dot {
   width: 6px;
   height: 6px;
@@ -2380,6 +2397,13 @@ html[data-window="widget"] #root {
   }
   .task-row > .status-mark {
     grid-column: 2;
+  }
+  .task-end {
+    grid-column: 2;
+    justify-items: start;
+  }
+  .task-end .status-mark {
+    justify-self: start;
   }
   .task-row > .row-actions {
     grid-column: 3;

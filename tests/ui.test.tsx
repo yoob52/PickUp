@@ -587,7 +587,18 @@ it("filters task rows by status from the task list tabs", async () => {
     task({ id: "paused", title: "校对上线说明", status: "paused" }),
     task({ id: "waiting", title: "等设计确认", status: "waiting" }),
   ];
-  const ended = task({ id: "done", title: "提交周报", status: "done" });
+  const ended = task({
+    id: "done",
+    title: "提交周报",
+    status: "done",
+    endedAt: new Date(2026, 11, 6, 18, 42).getTime(),
+  });
+  const cancelled = task({
+    id: "cancelled",
+    title: "补发迁移提醒",
+    status: "cancelled",
+    endedAt: new Date(2026, 11, 6, 14, 10).getTime(),
+  });
   window.pickup = createApi({
     getWorkspaceSnapshot: vi.fn().mockResolvedValue(
       ok({
@@ -599,16 +610,20 @@ it("filters task rows by status from the task list tabs", async () => {
           paused: 1,
           waiting: 1,
           done: 1,
-          cancelled: 0,
+          cancelled: 1,
           unfinished: 3,
         },
       }),
     ),
-    listTasks: vi
-      .fn()
-      .mockResolvedValue(
-        ok({ items: [ended], total: 1, offset: 0, limit: 50, hasMore: false }),
-      ),
+    listTasks: vi.fn().mockResolvedValue(
+      ok({
+        items: [ended, cancelled],
+        total: 2,
+        offset: 0,
+        limit: 50,
+        hasMore: false,
+      }),
+    ),
   });
   render(<App />);
   const board = within(
@@ -624,6 +639,7 @@ it("filters task rows by status from the task list tabs", async () => {
     "true",
   );
   expect(visibleTitles()).toEqual(unfinished.map(({ title }) => title));
+  expect(board.queryByText(/^(完成于|取消于)/)).not.toBeInTheDocument();
 
   for (const [name, { title }] of [
     ["待处理", unfinished[0]],
@@ -638,6 +654,18 @@ it("filters task rows by status from the task list tabs", async () => {
 
   fireEvent.click(tabs.getByRole("tab", { name: "已结束" }));
   expect(await board.findByText(ended.title)).toBeInTheDocument();
+  for (const [item, label, time] of [
+    [ended, "已完成", "完成于 12月6日 18:42"],
+    [cancelled, "已取消", "取消于 12月6日 14:10"],
+  ] as const) {
+    const row = within(board.getByText(item.title).closest("article")!);
+    const timestamp = row.getByText(time);
+    expect(row.getByText(label).nextElementSibling).toBe(timestamp);
+    expect(timestamp).toHaveAttribute(
+      "datetime",
+      new Date(item.endedAt!).toISOString(),
+    );
+  }
   expect(visibleTitles()).toEqual([]);
 });
 
