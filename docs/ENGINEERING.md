@@ -242,6 +242,8 @@ python -c "from PIL import Image; Image.open('docs/logo.png').convert('RGBA').sa
 
 Authenticode 为 NotSigned。历史版本已静默安装到临时目录、对安装后的 exe 跑桌面 E2E、覆盖安装并卸载；本次品牌更新的验证范围见 [VALIDATION.md](VALIDATION.md)。签名信誉与向正式 `%APPDATA%/PickUp` 路径的手工试用未做。e2e 环境不调用 `setLoginItemSettings`，避免污染开发机启动项。
 
+Windows 安装版和 Android 在应用内下载安装包时显示已下载大小与下载速度；服务器提供总大小时同时显示百分比，否则显示不定进度条。下载完成后仍须校验安装包，再按各平台的现有流程安装。
+
 本地 Git 管理于 2026-09-11 初始化，默认分支为 `main`。源码、文档、配置、测试和依赖锁文件纳入版本控制；依赖目录、构建产物、测试结果、本地数据库和签名证书由 `.gitignore` 排除。文本换行由 `.gitattributes` 统一管理。已配置 GitHub origin；远程自动打包与发版由 [release.yml](../.github/workflows/release.yml) 定义，首次 GitHub 执行结果以 Actions 页面为准。
 
 ### GitHub Actions 打包与发版

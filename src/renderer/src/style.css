@@ -302,6 +302,53 @@ html[data-window="main"] #root {
   font-size: 13px;
 }
 
+.update-progress {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 6px;
+}
+
+.update-progress-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.update-progress-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+}
+
+.update-progress-track:not([aria-valuenow]) > div {
+  width: 30%;
+  animation: update-progress-slide 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes update-progress-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(233.33%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-progress-track:not([aria-valuenow]) > div {
+    animation: none;
+  }
+}
+
 .date-stamp {
   color: var(--muted);
   font-size: 12px;

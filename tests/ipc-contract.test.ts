@@ -254,4 +254,20 @@ describe("IPC 契约一致性", () => {
     unsubscribe();
     expect(mocks.listeners.has("pickup:changed")).toBe(false);
   });
+
+  it("更新下载进度订阅使用固定事件并可取消", () => {
+    const listener = vi.fn();
+    const unsubscribe = api().onUpdateDownloadProgress(listener);
+    const channel = "pickup:update-download-progress";
+    const progress = {
+      receivedBytes: 1024,
+      totalBytes: 2048,
+      bytesPerSecond: null,
+    };
+    expect(mocks.listeners.get(channel)).toBeTypeOf("function");
+    mocks.listeners.get(channel)?.({}, progress);
+    expect(listener).toHaveBeenCalledExactlyOnceWith(progress);
+    unsubscribe();
+    expect(mocks.listeners.has(channel)).toBe(false);
+  });
 });

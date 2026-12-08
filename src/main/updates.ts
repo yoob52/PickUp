@@ -14,7 +14,7 @@ import {
   type AvailableRelease,
   type UpdateOffer,
 } from "../shared/releases";
-import type { Result } from "../shared/contracts";
+import type { Result, UpdateDownloadProgress } from "../shared/contracts";
 import type { DesktopHost } from "./desktop";
 
 function updateError(message: string): Result<never> {
@@ -47,7 +47,10 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
         return updateError("暂时无法检查更新，请检查网络后重试。");
       }
     },
-    async applyUpdate(intent?: "restart"): Promise<Result<UpdateOffer | null>> {
+    async applyUpdate(
+      intent?: "restart",
+      onProgress?: (progress: UpdateDownloadProgress) => void,
+    ): Promise<Result<UpdateOffer | null>> {
       if (applying) return updateError("正在处理更新，请稍候。");
       applying = true;
       let folder: string | undefined;
@@ -77,10 +80,39 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
           });
           if (!response.ok || !response.body)
             throw new Error("update-download-failed");
+          const length = Number(response.headers.get("content-length"));
+          const encoding = response.headers.get("content-encoding");
+          const totalBytes =
+            Number.isSafeInteger(length) &&
+            length > 0 &&
+            (!encoding || encoding === "identity")
+              ? length
+              : null;
+          const started = performance.now();
+          let lastReport = started;
+          let receivedBytes = 0;
+          let reportedBytes = 0;
+          function report(now: number) {
+            const elapsed = now - started;
+            onProgress?.({
+              receivedBytes,
+              totalBytes,
+              bytesPerSecond:
+                receivedBytes > 0 && elapsed > 0
+                  ? (receivedBytes * 1000) / elapsed
+                  : null,
+            });
+            lastReport = now;
+            reportedBytes = receivedBytes;
+          }
+          report(started);
           const hash = createHash("sha256");
           const verify = new Transform({
             transform(chunk: Buffer, _encoding, done) {
               hash.update(chunk);
+              receivedBytes += chunk.length;
+              const now = performance.now();
+              if (now - lastReport >= 200) report(now);
               done(null, chunk);
             },
           });
@@ -89,6 +121,7 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
             verify,
             createWriteStream(path, { flags: "wx" }),
           );
+          if (reportedBytes !== receivedBytes) report(performance.now());
           if (hash.digest("hex") !== installer.sha256)
             throw new Error("update-checksum-mismatch");
           const stagedFolder = folder;
