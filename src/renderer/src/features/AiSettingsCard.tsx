@@ -149,7 +149,9 @@ export function AiSettingsCard({ onNotice }: Props) {
   const preset = config ? aiProviderPreset(config.provider) : null;
   const showKeyInput = editingKey || !config?.hasKey;
   const canListModels =
-    !!config?.baseUrl && (config.hasKey || preset?.needsKey === false);
+    !!config?.baseUrl &&
+    baseUrlDraft.trim() === config.baseUrl &&
+    (config.hasKey || preset?.needsKey === false);
 
   return (
     <article
