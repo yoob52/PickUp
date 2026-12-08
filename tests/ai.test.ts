@@ -295,6 +295,7 @@ describe("模型列表", () => {
           { id: "dall-e-3" },
           { id: "omni-moderation-latest" },
           { id: "ft:gpt-4o-mini:acme:moderation-assistant" },
+          { id: "nomic-embed-text:latest" },
         ],
       }),
     ).toEqual(["ft:gpt-4o-mini:acme:moderation-assistant", "gpt-4o-mini"]);

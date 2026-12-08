@@ -180,7 +180,7 @@ export function parseModelsResponse(
       .filter(
         (id) =>
           typeof id !== "string" ||
-          !/^(?:text-embedding|embedding|whisper|tts|dall-e|gpt-image|omni-moderation|text-moderation)/i.test(
+          !/^(?:whisper|tts|dall-e|gpt-image|omni-moderation|text-moderation)|(?:^|[-_/.])embed/i.test(
             id,
           ),
       );
