@@ -174,7 +174,14 @@ export function parseModelsResponse(
       );
   } else {
     if (!Array.isArray(data?.data)) return null;
-    ids = (data.data as Array<Record<string, any>>).map((model) => model?.id);
+    // OpenAI 兼容的 /models 不标注能力，按名称排除明显不能对话的模型。
+    ids = (data.data as Array<Record<string, any>>)
+      .map((model) => model?.id)
+      .filter(
+        (id) =>
+          typeof id !== "string" ||
+          !/embed|whisper|tts|dall-e|moderation|rerank/i.test(id),
+      );
   }
   return [
     ...new Set(
