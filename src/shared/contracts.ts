@@ -44,6 +44,9 @@ export type AppError = {
 
 export type Result<T> = { ok: true; value: T; revision: number } | AppError;
 
+export const LOCAL_RESET_BACKUP_WARNING_QUERY = "localResetBackupWarning";
+export type ClearLocalDataValue = { backupsCleared: boolean };
+
 export type Page<T> = {
   items: T[];
   total: number;
@@ -606,6 +609,7 @@ export type PickupAPI = {
   getDraft(): Promise<Result<Draft>>;
   saveDraft(input: SaveDraftInput): Promise<Result<SaveDraftValue>>;
   clearDraft(input: ClearDraftInput): Promise<Result<ClearDraftValue>>;
+  clearLocalData(): Promise<Result<ClearLocalDataValue>>;
   getPreferences(): Promise<Result<PreferenceState>>;
   updatePreference(
     input: UpdatePreferenceInput,

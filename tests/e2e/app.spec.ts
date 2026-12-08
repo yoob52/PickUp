@@ -24,6 +24,7 @@ const EXPECTED_BRIDGE_METHODS = [
   "cancelUpdateDownload",
   "checkForUpdate",
   "clearDraft",
+  "clearLocalData",
   "completeTask",
   "controlMainWindow",
   "copyLoginPayload",

@@ -96,6 +96,12 @@ export function openPoolStore(
       ).version,
       schemaVersion: SCHEMA_VERSION,
       backupPath,
+      clearUpgradeBackups: () => {
+        for (const name of pool.getFileNames()) {
+          if (name.startsWith(BACKUP_PREFIX) && !pool.unlink(name))
+            throw new Error("upgrade-backup-removal-failed");
+        }
+      },
       createSyncClient: (notify: () => void) => new SyncClient(db, notify),
       close: () => db.close(),
     };

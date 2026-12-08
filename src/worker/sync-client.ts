@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ClearLocalDataValue } from "../shared/contracts";
 import {
   enableSyncSchema,
   type EnableSyncInput,
@@ -18,6 +19,7 @@ import {
   type SyncKeys,
 } from "./sync-crypto";
 import type { SqliteDatabase } from "./sqlite";
+import { resetLocalStore } from "./reset";
 import {
   accountInputSchema,
   type AccountInput,
@@ -95,6 +97,7 @@ export class SyncClient {
   private inFlight: Promise<void> | null = null;
   private controller = new AbortController();
   private configuring = false;
+  private pairingInProgress = false;
   private closed = false;
   private interval: ReturnType<typeof setInterval> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -699,16 +702,58 @@ export class SyncClient {
     this.notify();
   }
   async pair(payload: string): Promise<SyncStatus> {
-    if (this.closed || this.configuring || !this.active)
+    if (
+      this.closed ||
+      this.configuring ||
+      this.pairingInProgress ||
+      !this.active
+    )
       throw DomainError.stateConflict("请在前台等待同步设置完成后重试。");
     const parsed = parsePairingPayload(payload);
     const config = this.config();
     if (config && !config.stopped)
       throw DomainError.stateConflict("请先停止现有同步，再配对其他设备。");
-    if (config) await this.disable();
-    await this.saveConfig(parsed.serverUrl, parsed.rootKey);
-    this.notify();
-    return this.syncNow();
+    this.pairingInProgress = true;
+    try {
+      if (config) await this.disable();
+      await this.saveConfig(parsed.serverUrl, parsed.rootKey);
+      this.notify();
+      return this.syncNow();
+    } finally {
+      this.pairingInProgress = false;
+    }
+  }
+  async clearLocalData(
+    clearUpgradeBackups: () => void,
+  ): Promise<ClearLocalDataValue> {
+    if (
+      this.closed ||
+      this.configuring ||
+      this.accountBusy ||
+      this.pairingInProgress
+    )
+      throw DomainError.stateConflict(
+        "请等待当前同步设置或账户操作完成，再清空本机数据。",
+      );
+    this.configuring = true;
+    clearTimeout(this.timer);
+    this.controller.abort();
+    try {
+      await this.inFlight?.catch(() => this.status());
+      resetLocalStore(this.db);
+      this.knownSeq = 0;
+      this.handoff = null;
+      try {
+        clearUpgradeBackups();
+        return { backupsCleared: true };
+      } catch {
+        return { backupsCleared: false };
+      }
+    } finally {
+      this.controller = new AbortController();
+      this.configuring = false;
+      this.schedule(0);
+    }
   }
   async disable(): Promise<SyncStatus> {
     if (this.configuring)

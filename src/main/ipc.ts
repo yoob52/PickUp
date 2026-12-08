@@ -328,6 +328,26 @@ export function registerIpcHandlers(
   register("pickup:getDesktopState", noInput, false, () =>
     desktop.getDesktopState(),
   );
+  register(
+    "pickup:clearLocalData",
+    noInput,
+    false,
+    (_client, _input, event) => {
+      if (
+        !event.senderFrame ||
+        new URL(event.senderFrame.url).searchParams.has("window")
+      )
+        return Promise.resolve({
+          ok: false,
+          code: "VALIDATION_ERROR",
+          message: "请在主窗口的设置中清空数据。",
+          retryable: false,
+        });
+      return desktop.clearLocalData();
+    },
+  );
+  let resetting = false;
+  let pendingWrites = 0;
   for (const entry of registry) {
     ipcMain.handle(entry.channel, async (event, raw: unknown) => {
       try {
@@ -349,9 +369,38 @@ export function registerIpcHandlers(
           message: "提交内容不符合要求，请检查后重试。",
           retryable: false,
         } satisfies Result<never>;
-      const result = await entry.run(client, parsed.data, event);
-      if (entry.broadcast && result.ok) notifyStateChanged(result.revision);
-      return result;
+      const reset = entry.channel === "pickup:clearLocalData";
+      const writes =
+        entry.broadcast ||
+        [
+          "pickup:saveDraft",
+          "pickup:clearDraft",
+          "pickup:updatePreference",
+          "pickup:ai",
+          "pickup:notion",
+          "pickup:obsidian",
+          "pickup:hideWidget",
+          "pickup:showCapture",
+          "pickup:quit",
+          "pickup:applyUpdate",
+        ].includes(entry.channel);
+      if ((reset && (resetting || pendingWrites > 0)) || (writes && resetting))
+        return {
+          ok: false,
+          code: "STATE_CONFLICT",
+          message: "请等待当前操作完成后重试。",
+          retryable: true,
+        } satisfies Result<never>;
+      if (reset) resetting = true;
+      if (writes) pendingWrites++;
+      try {
+        const result = await entry.run(client, parsed.data, event);
+        if (entry.broadcast && result.ok) notifyStateChanged(result.revision);
+        return result;
+      } finally {
+        if (reset) resetting = false;
+        if (writes) pendingWrites--;
+      }
     });
   }
 }

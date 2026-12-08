@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BrowserWindow,
@@ -14,6 +14,7 @@ import {
 } from "electron";
 import logo from "../../docs/logo.png?asset";
 import type {
+  ClearLocalDataValue,
   DesktopState,
   MainWindowAction,
   MoveWidgetInput,
@@ -26,7 +27,10 @@ import type {
   WindowActionValue,
   WorkspaceSnapshot,
 } from "../shared/contracts";
-import { DEFAULT_PREFERENCES } from "../shared/contracts";
+import {
+  DEFAULT_PREFERENCES,
+  LOCAL_RESET_BACKUP_WARNING_QUERY,
+} from "../shared/contracts";
 import {
   TASK_PRIORITY_LABEL,
   dueEtaReminders,
@@ -58,6 +62,7 @@ export type DesktopHost = {
     afterDraftSaved?: () => Promise<void>,
   ): Promise<Result<WindowActionValue>>;
   getDesktopState(): Promise<Result<DesktopState>>;
+  clearLocalData(): Promise<Result<ClearLocalDataValue>>;
   applyPreferencePatch(
     input: UpdatePreferenceInput,
   ): Promise<Result<UpdatePreferenceValue>>;
@@ -80,7 +85,11 @@ function windowResult(action: WindowAction): Result<WindowActionValue> {
 }
 
 function asError(
-  code: "SHORTCUT_CONFLICT" | "SYSTEM_SETTING_ERROR" | "STORAGE_ERROR",
+  code:
+    | "SHORTCUT_CONFLICT"
+    | "SYSTEM_SETTING_ERROR"
+    | "STORAGE_ERROR"
+    | "STATE_CONFLICT",
   message: string,
   retryable: boolean,
 ): Result<never> {
@@ -101,6 +110,7 @@ export function createDesktop(options: Options): DesktopHost {
   const appIcon = nativeImage.createFromPath(logo);
   const skipOs = e2eMode;
   let quitting = false;
+  let clearingLocalData = false;
   let main: BrowserWindow | undefined;
   let capture: BrowserWindow | undefined;
   let widget: BrowserWindow | undefined;
@@ -354,7 +364,7 @@ export function createDesktop(options: Options): DesktopHost {
   }
 
   function queueBoundsSave(): void {
-    if (!widget || widget.isDestroyed() || skipOs) return;
+    if (clearingLocalData || !widget || widget.isDestroyed() || skipOs) return;
     clearTimeout(boundsTimer);
     boundsTimer = setTimeout(() => {
       void persistWidgetBounds();
@@ -366,6 +376,7 @@ export function createDesktop(options: Options): DesktopHost {
     const bounds = widgetCardBounds;
     if (!bounds) return;
     const prefs = await readPreferences();
+    if (clearingLocalData || !widget || widget.isDestroyed()) return;
     const next = {
       x: Math.round(bounds.x),
       y: Math.round(bounds.y),
@@ -533,6 +544,8 @@ export function createDesktop(options: Options): DesktopHost {
   }
 
   async function showCapture(): Promise<Result<WindowActionValue>> {
+    if (clearingLocalData)
+      return asError("STATE_CONFLICT", "正在清空本机数据，请稍候。", true);
     const win = await ensureCapture();
     if (win.isMinimized()) win.restore();
     win.setAlwaysOnTop(true, "floating");
@@ -624,13 +637,13 @@ export function createDesktop(options: Options): DesktopHost {
   async function refreshEtaReminders(): Promise<void> {
     clearTimeout(etaReminderTimer);
     etaReminderTimer = undefined;
-    if (quitting || e2eMode) return;
+    if (quitting || clearingLocalData || e2eMode) return;
     const prefs = await readPreferences();
     if (!prefs.values.etaReminderEnabled) return;
     const snapshot = await store.send<WorkspaceSnapshot>({
       kind: "getWorkspaceSnapshot",
     });
-    if (!snapshot.ok) return;
+    if (!snapshot.ok || clearingLocalData) return;
     const now = Date.now();
     const tasks = snapshot.value.unfinished;
     if (Notification.isSupported()) {
@@ -687,6 +700,73 @@ export function createDesktop(options: Options): DesktopHost {
         ),
       },
     };
+  }
+
+  async function clearLocalData(): Promise<Result<ClearLocalDataValue>> {
+    if (quitting || clearingLocalData)
+      return asError("STATE_CONFLICT", "请等待当前操作完成后重试。", true);
+    clearingLocalData = true;
+    clearTimeout(boundsTimer);
+    clearTimeout(etaReminderTimer);
+    const previousLogin = actualLoginItem();
+    try {
+      if (previousLogin && !applyLoginItem(false))
+        return asError(
+          "SYSTEM_SETTING_ERROR",
+          "无法关闭开机启动，未清空本机数据。",
+          true,
+        );
+      try {
+        rmSync(reminderFile, { force: true });
+      } catch {
+        if (previousLogin) applyLoginItem(true);
+        return asError(
+          "STORAGE_ERROR",
+          "无法清除本机提醒记录，请检查存储权限后重试。",
+          true,
+        );
+      }
+      const result = await store.send<ClearLocalDataValue>(
+        { kind: "clearLocalData" },
+        { timeoutMs: 120_000 },
+      );
+      if (!result.ok) {
+        if (previousLogin && result.code !== "OUTCOME_UNKNOWN")
+          applyLoginItem(true);
+        return result;
+      }
+
+      sentEtaReminders.clear();
+      capture?.destroy();
+      capture = undefined;
+      widget?.destroy();
+      widget = undefined;
+      if (registeredAccelerator)
+        globalShortcut.unregister(registeredAccelerator);
+      registeredAccelerator = "";
+      acceleratorRegistered = registerAccelerator(
+        DEFAULT_PREFERENCES.accelerator,
+      );
+      try {
+        await ensureWidget(DEFAULT_PREFERENCES);
+      } catch {
+        console.error("reset-widget-recreation-failed");
+      }
+      if (main && !main.isDestroyed()) {
+        if (result.value.backupsCleared) main.webContents.reload();
+        else {
+          const url = new URL(main.webContents.getURL());
+          url.searchParams.set(LOCAL_RESET_BACKUP_WARNING_QUERY, "1");
+          void main.loadURL(url.href).catch(() => {
+            console.error("reset-workspace-reload-failed");
+          });
+        }
+      }
+      return result;
+    } finally {
+      clearingLocalData = false;
+      void refreshEtaReminders();
+    }
   }
 
   async function quit(
@@ -766,6 +846,7 @@ export function createDesktop(options: Options): DesktopHost {
     moveWidget,
     quit,
     getDesktopState,
+    clearLocalData,
     applyPreferencePatch,
   };
 }

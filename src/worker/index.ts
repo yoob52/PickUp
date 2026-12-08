@@ -129,6 +129,13 @@ function start(): void {
             revision: store.revision(),
           };
           break;
+        case "clearLocalData":
+          result = {
+            ok: true,
+            value: await sync.clearLocalData(store.clearUpgradeBackups),
+            revision: store.revision(),
+          };
+          break;
         case "getSyncStatus":
           result = { ok: true, value: sync.status(), revision };
           break;

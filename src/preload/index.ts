@@ -56,6 +56,7 @@ const api: PickupAPI = {
   getDraft: () => ipcRenderer.invoke("pickup:getDraft"),
   saveDraft: (input) => ipcRenderer.invoke("pickup:saveDraft", input),
   clearDraft: (input) => ipcRenderer.invoke("pickup:clearDraft", input),
+  clearLocalData: () => ipcRenderer.invoke("pickup:clearLocalData"),
   getPreferences: () => ipcRenderer.invoke("pickup:getPreferences"),
   updatePreference: (input) =>
     ipcRenderer.invoke("pickup:updatePreference", input),

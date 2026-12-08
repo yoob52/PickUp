@@ -104,6 +104,8 @@ export function createMobileAPI(
     getDraft: () => invoke("getDraft"),
     saveDraft: (input) => invoke("saveDraft", input),
     clearDraft: (input) => invoke("clearDraft", input),
+    clearLocalData: () =>
+      client.send({ kind: "clearLocalData" }, { timeoutMs: 120_000 }),
     getPreferences: () => invoke("getPreferences"),
     updatePreference: async (input) => {
       if (!updatePreferenceSchema.safeParse(input).success) return invalid();

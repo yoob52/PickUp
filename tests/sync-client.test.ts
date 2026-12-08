@@ -5,6 +5,7 @@ import { join } from "node:path";
 import initSqlite from "@sqlite.org/sqlite-wasm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCommands } from "../src/worker/commands";
+import { DEFAULT_PREFERENCES } from "../src/shared/contracts";
 import { migrateSchema } from "../src/worker/migrate";
 import { createQueries } from "../src/worker/queries";
 import { SyncClient, syncBackoff } from "../src/worker/sync-client";
@@ -96,6 +97,120 @@ async function relay() {
   cleanup.push(() => relay.close());
   return relay;
 }
+
+it("keeps upgrade backups if the SQLite reset rolls back", async () => {
+  const db = open();
+  const task = create(db);
+  db.exec(`
+    CREATE TRIGGER prevent_reset BEFORE DELETE ON tasks
+    BEGIN SELECT RAISE(ABORT, 'reset write failed'); END;
+  `);
+  const sync = client(db);
+  const clearBackups = vi.fn();
+  await expect(sync.clearLocalData(clearBackups)).rejects.toThrow(
+    "reset write failed",
+  );
+  expect(clearBackups).not.toHaveBeenCalled();
+  expect(db.prepare("SELECT id FROM tasks").all()).toEqual([{ id: task }]);
+});
+
+it("reports a backup cleanup warning without failing the committed local reset", async () => {
+  const db = open();
+  create(db);
+  const sync = client(db);
+  await expect(
+    sync.clearLocalData(() => {
+      expect(db.prepare("SELECT id FROM tasks").all()).toEqual([]);
+      throw new Error("backup could not be removed");
+    }),
+  ).resolves.toEqual({ backupsCleared: false });
+  expect(db.prepare("SELECT id FROM tasks").all()).toEqual([]);
+});
+
+it.each([false, true])(
+  "clears local state only, including pending uploads and credentials (WASM: %s)",
+  async (wasm) => {
+    const server = await relay();
+    const db = open(wasm);
+    const fetcher = vi.fn<typeof fetch>(fetch);
+    const sync = client(db, fetcher);
+    const synced = create(db, "已同步的任务");
+    await sync.enable({
+      serverUrl: server.url,
+      registrationToken: server.token,
+    });
+    await sync.syncNow();
+    const pairing = parsePairingPayload(sync.pairing());
+    const pending = create(db, "未同步的任务");
+    const commands = createCommands(db);
+    commands.saveDraft({ title: "草稿", note: "", expectedDraftVersion: 0 });
+    commands.updatePreference({
+      patch: { widgetEnabled: false },
+      expectedVersion: 0,
+    });
+    db.exec(`
+    UPDATE ai_config SET enabled=1, key_enc='test';
+    UPDATE notion_config SET token_enc='test';
+    UPDATE obsidian_config SET vault_path='test';
+    UPDATE integration_settings SET enabled=1;
+    INSERT INTO account_signup VALUES ('test','test','test','test');
+    UPDATE sync_config SET session_token='test',account_email='test';
+  `);
+    expect(uploadCursor(db)).toBeGreaterThan(cursor(db).pushed_cursor);
+    const oldDevice = db.prepare("SELECT id FROM sync_device").get();
+    const revision = createQueries(db).revision();
+    const clearBackups = vi.fn();
+    fetcher.mockClear();
+    await expect(sync.clearLocalData(clearBackups)).resolves.toEqual({
+      backupsCleared: true,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(clearBackups).toHaveBeenCalledOnce();
+    expect(sync.status()).toMatchObject({
+      enabled: false,
+      accountEmail: null,
+      running: false,
+    });
+    const fresh = open(wasm);
+    const tables = fresh
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      .all() as { name: string }[];
+    for (const { name } of tables) {
+      if (name === "app_state" || name === "sync_device") continue;
+      expect(
+        db.prepare(`SELECT * FROM ${name} ORDER BY 1`).all(),
+        name,
+      ).toEqual(fresh.prepare(`SELECT * FROM ${name} ORDER BY 1`).all());
+    }
+    expect(db.prepare("SELECT id FROM sync_device").get()).not.toEqual(
+      oldDevice,
+    );
+    expect(db.prepare("SELECT last_hlc FROM sync_device").get()).toMatchObject({
+      last_hlc: null,
+    });
+    expect(createQueries(db).revision()).toBeGreaterThan(revision);
+    expect(commands.getDraft()).toMatchObject({
+      title: "",
+      note: "",
+      version: 2,
+    });
+    expect(commands.getPreferences()).toEqual({
+      values: DEFAULT_PREFERENCES,
+      version: 2,
+    });
+    const other = open(!wasm);
+    seed(other, pairing.serverUrl, pairing.rootKey);
+    await client(other).syncNow();
+    expect(other.prepare("SELECT id FROM tasks").all()).toEqual([
+      { id: synced },
+    ]);
+    expect(
+      other.prepare("SELECT id FROM tasks WHERE id=?").get(pending),
+    ).toBeUndefined();
+  },
+);
 
 it("converges a native store and a WASM store through the real encrypted relay, including concurrent doing", async () => {
   const server = await relay(),

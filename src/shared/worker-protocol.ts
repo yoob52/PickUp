@@ -2,6 +2,7 @@ import type {
   CancelTaskInput,
   ClearDraftInput,
   ClearDraftValue,
+  ClearLocalDataValue,
   CommandOutcome,
   CommandValue,
   CompleteTaskInput,
@@ -78,6 +79,7 @@ export type WorkerRequest =
   | { kind: "clearDraft"; input: ClearDraftInput }
   | { kind: "getPreferences" }
   | { kind: "updatePreference"; input: UpdatePreferenceInput }
+  | { kind: "clearLocalData" }
   | { kind: "close" };
 
 export type WorkerReplyValue =
@@ -97,6 +99,7 @@ export type WorkerReplyValue =
   | CommandValue
   | SaveDraftValue
   | ClearDraftValue
+  | ClearLocalDataValue
   | UpdatePreferenceValue
   | null;
 
