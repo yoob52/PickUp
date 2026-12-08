@@ -436,20 +436,22 @@ export function existingDailyStandup(
   const lines = content.split(/\r?\n/);
   const markers = dailyMarkers(dayKey);
   const legacyStart = `<!-- pickup:daily:start:${dayKey} -->`;
+  const legacyEnd = `<!-- pickup:daily:end:${dayKey} -->`;
   const start = lines.findIndex(
     (line) => line === markers.start || line === legacyStart,
   );
   if (start < 0) return undefined;
-  const heading = lines.indexOf("### 明日站会", start + 1);
+  const end = lines.findIndex(
+    (line, index) =>
+      index > start && (line === markers.end || line === legacyEnd),
+  );
+  if (end < 0) return undefined;
+  const section = lines.slice(start + 1, end);
+  const heading = section.indexOf("### 明日站会");
   if (heading < 0) return undefined;
   const body: string[] = [];
-  for (const line of lines.slice(heading + 1)) {
-    if (
-      line.startsWith("### ") ||
-      line.startsWith("<div hidden data-pickup-daily=") ||
-      line.startsWith("<!-- pickup:daily:end:")
-    )
-      break;
+  for (const line of section.slice(heading + 1)) {
+    if (line.startsWith("### ")) break;
     body.push(line);
   }
   return body.join("\n").trim() || undefined;

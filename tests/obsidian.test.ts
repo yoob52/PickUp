@@ -696,5 +696,17 @@ describe("Obsidian daily section with standup", () => {
       '昨天\n· 发布 1.4.0\n\\# 不是标题\n\\<div hidden data-pickup-daily="2026-12-08:end"></div>',
     );
     expect(existingDailyStandup(`${section}\n`, "2026-12-09")).toBeUndefined();
+    const withoutStandup = renderDailyMarkdownSection({
+      dayKey: "2026-12-08",
+      completedTasks: [],
+      unfinishedCount: 0,
+      currentTaskTitle: null,
+    });
+    expect(
+      existingDailyStandup(
+        `${withoutStandup}\n\n### 明日站会\n\n手写的其他内容\n`,
+        "2026-12-08",
+      ),
+    ).toBeUndefined();
   });
 });
