@@ -144,16 +144,16 @@ public class PickupUpdater extends Plugin {
             File apk = null;
             try {
                 attempt.throwIfStopped();
-                apk = File.createTempFile("pickup-update-", ".apk", getContext().getCacheDir());
+                apk = UpdateApkCache.create(getContext().getCacheDir());
                 reportProgress(attempt, 0, -1, 0);
                 downloadVerifiedApk(call.getString("version"), call.getString("sha256"), apk, attempt);
                 File verifiedApk = apk;
                 getActivity().runOnUiThread(() -> {
                     if (claimDownload(attempt)) openInstaller(call, verifiedApk);
-                    else verifiedApk.delete();
+                    else UpdateApkCache.release(verifiedApk);
                 });
             } catch (Exception error) {
-                if (apk != null) apk.delete();
+                if (apk != null) UpdateApkCache.release(apk);
                 if (claimDownload(attempt)) {
                     installing.set(false);
                     if (error instanceof SocketTimeoutException) {
@@ -254,7 +254,7 @@ public class PickupUpdater extends Plugin {
         } catch (IOException | RuntimeException error) {
             call.reject("Could not open the Android installer");
         } finally {
-            apk.delete();
+            UpdateApkCache.release(apk);
             installing.set(false);
         }
     }
