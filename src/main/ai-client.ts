@@ -28,6 +28,11 @@ function trimSlash(url: string): string {
   return url.trim().replace(/\/+$/, "");
 }
 
+function responsesUrl(base: string): string {
+  const root = base.replace(/\/chat\/completions$/, "");
+  return root.endsWith("/responses") ? root : `${root}/responses`;
+}
+
 /**
  * 地址约定与各家官方 SDK 一致：OpenAI 兼容地址包含版本段（…/v1），
  * Anthropic 与 Gemini 可省略版本段；已带版本段或完整路径时原样拼接。
@@ -67,7 +72,7 @@ export function buildChatRequest(req: ChatRequest): {
       if (req.apiKey) headers.authorization = `Bearer ${req.apiKey}`;
       // 推理模型不接受 temperature，Responses 请求不传该参数。
       return {
-        url: base.endsWith("/responses") ? base : `${base}/responses`,
+        url: responsesUrl(base),
         init: {
           method: "POST",
           headers,

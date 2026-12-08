@@ -120,6 +120,13 @@ describe("AI 接口格式适配", () => {
       }).url,
     ).toBe("https://gw.example/v1/responses");
     expect(
+      buildChatRequest({
+        ...base,
+        apiFormat: "openaiResponses",
+        baseUrl: "https://gw.example/v1/chat/completions",
+      }).url,
+    ).toBe("https://gw.example/v1/responses");
+    expect(
       buildModelsRequest({
         apiFormat: "openaiResponses",
         baseUrl: "https://gw.example/v1/responses",
