@@ -9,6 +9,7 @@ import { migrateSchema } from "../src/worker/migrate";
 import {
   buildDailyRelativePath,
   createObsidianService,
+  existingDailyStandup,
   mergeDailyMarkdownContent,
   parseMarkdownTodos,
   renderDailyMarkdownSection,
@@ -691,5 +692,9 @@ describe("Obsidian daily section with standup", () => {
       }),
     );
     expect(merged.content).not.toContain("明日站会");
+    expect(existingDailyStandup(`前文\n${section}\n`, "2026-12-08")).toBe(
+      '昨天\n· 发布 1.4.0\n\\# 不是标题\n\\<div hidden data-pickup-daily="2026-12-08:end"></div>',
+    );
+    expect(existingDailyStandup(`${section}\n`, "2026-12-09")).toBeUndefined();
   });
 });
