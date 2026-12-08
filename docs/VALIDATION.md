@@ -1,5 +1,10 @@
 # PickUp 验证记录
 
+## 2026-12-08 · 1.5.2 发版准备
+
+- [#48](https://github.com/yoob52/PickUp/pull/48) Windows 应用内检查更新在明确遇到 GitHub API 限流时改读 Release 的 `SHA256SUMS.txt`，仍沿用原有安装包下载和 SHA-256 校验流程；其他错误照常报错。
+- 根包及锁文件版本为 `1.5.2`；Android 和 iOS 从根包派生版本号 `1.5.2` 和构建号 `10502`。正式安装器与跨平台打包结果以 `v1.5.2` 标签触发的 GitHub Actions 为准。
+
 ## 2026-12-08 · 1.5.1 发版准备
 
 - [#45](https://github.com/yoob52/PickUp/pull/45) 桌面端和 Android 的应用内更新下载可取消，下载停滞时会超时；取消或超时后可重新下载。
