@@ -1,17 +1,17 @@
 # 接着 PickUp MVP 软件架构设计
 
-| 项目       | 内容                                                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 文档编号   | ARCH-001                                                                                                                                   |
-| 版本       | v1.3                                                                                                                                       |
-| 日期       | 2026-09-12                                                                                                                                 |
-| 状态       | 架构设计基线；业务后端、产品界面与 Windows 桌面集成已实现。性能/安装有本轮证据，系统热键与签名等见 VALIDATION 未验证项。实现回写见第 21 节 |
-| 需求依据   | [PRD v0.1](PRD.md)、[第一版交互原型](prototype.html)                                                                                       |
-| 技术摘要   | [TECH-STACK.md](TECH-STACK.md)                                                                                                             |
-| 接口语义   | [IPC-CONTRACT.md](IPC-CONTRACT.md)                                                                                                         |
-| 已确认约束 | 用户要求业务开发全程使用 TypeScript，前端使用 React；团队不引入 Rust 维护负担                                                              |
-| 架构决定   | Electron + React + TypeScript + electron-vite + better-sqlite3 + SQLite                                                                    |
-| 适用范围   | 单用户、本地优先、Windows 桌面 MVP，覆盖 F01—F07 全部 P0                                                                                   |
+| 项目 | 内容 |
+| --- | --- |
+| 文档编号 | ARCH-001 |
+| 版本 | v1.3 |
+| 日期 | 2026-09-12 |
+| 状态 | 架构设计基线；业务后端、产品界面与 Windows 桌面集成已实现。性能/安装有本轮证据，系统热键与签名等见 VALIDATION 未验证项。实现回写见第 21 节 |
+| 需求依据 | [PRD v0.1](PRD.md)、[第一版交互原型](prototype.html) |
+| 技术摘要 | [TECH-STACK.md](TECH-STACK.md) |
+| 接口语义 | [IPC-CONTRACT.md](IPC-CONTRACT.md) |
+| 已确认约束 | 用户要求业务开发全程使用 TypeScript，前端使用 React；团队不引入 Rust 维护负担 |
+| 架构决定 | Electron + React + TypeScript + electron-vite + better-sqlite3 + SQLite |
+| 适用范围 | 单用户、本地优先、Windows 桌面 MVP，覆盖 F01—F07 全部 P0 |
 
 本文件用于工程初始化、模块开发和测试设计。PRD 决定产品规则；本文件决定实现边界。若原型行为与 PRD 不一致，以 PRD 为准。Windows 11 x64、小范围试用、手动更新是本稿采用的工程默认值，并非用户已逐项确认的产品承诺。框架相关官方资料见第 19 节。
 
@@ -58,19 +58,19 @@ MVP 不引入云服务、账号、同步协议、AI、通知调度、团队协�
 
 ## 2. 技术栈与决定
 
-| 层次       | 选型                                      | 采用方式                                                                        |
-| ---------- | ----------------------------------------- | ------------------------------------------------------------------------------- |
-| 桌面运行时 | Electron                                  | 原生窗口、托盘、快捷键、单实例和应用生命周期 [R1][R3][R4]                       |
-| 前端       | React + TypeScript                        | 函数组件与 Hooks；开启 strict 类型检查                                          |
-| 构建       | electron-vite + Vite                      | 分别构建 main、preload、renderer 和数据库 worker [R5]                           |
-| 包管理     | npm                                       | 单 package.json、package-lock.json；CI 使用 npm ci                              |
-| 样式       | 普通 CSS、CSS 变量、局部 CSS Modules      | 延续原型视觉；需要隔离的组件使用 CSS Modules                                    |
-| 图标       | lucide-react                              | 本地打包；运行时不访问图标 CDN                                                  |
-| UI 状态    | React 局部状态 + 一个共享快照模块         | useSyncExternalStore 订阅窗口内快照；初期不加 Redux/Zustand                     |
-| 边界校验   | Zod                                       | 共享请求 schema 与推导类型；主进程校验 IPC 输入                                 |
-| 本地数据   | SQLite + better-sqlite3                   | 一个 Node.js worker 持有一个连接，执行同步短事务 [R6]                           |
-| 测试       | Vitest、React Testing Library、Playwright | 纯逻辑/组件测试、Electron 集成与桌面端到端验证；Electron 自动化支持状态见 [R10] |
-| 打包       | electron-builder / NSIS                   | Windows x64 用户级安装，保留用户数据 [R11]                                      |
+| 层次 | 选型 | 采用方式 |
+| --- | --- | --- |
+| 桌面运行时 | Electron | 原生窗口、托盘、快捷键、单实例和应用生命周期 [R1][R3][R4] |
+| 前端 | React + TypeScript | 函数组件与 Hooks；开启 strict 类型检查 |
+| 构建 | electron-vite + Vite | 分别构建 main、preload、renderer 和数据库 worker [R5] |
+| 包管理 | npm | 单 package.json、package-lock.json；CI 使用 npm ci |
+| 样式 | 普通 CSS、CSS 变量、局部 CSS Modules | 延续原型视觉；需要隔离的组件使用 CSS Modules |
+| 图标 | lucide-react | 本地打包；运行时不访问图标 CDN |
+| UI 状态 | React 局部状态 + 一个共享快照模块 | useSyncExternalStore 订阅窗口内快照；初期不加 Redux/Zustand |
+| 边界校验 | Zod | 共享请求 schema 与推导类型；主进程校验 IPC 输入 |
+| 本地数据 | SQLite + better-sqlite3 | 一个 Node.js worker 持有一个连接，执行同步短事务 [R6] |
+| 测试 | Vitest、React Testing Library、Playwright | 纯逻辑/组件测试、Electron 集成与桌面端到端验证；Electron 自动化支持状态见 [R10] |
+| 打包 | electron-builder / NSIS | Windows x64 用户级安装，保留用户数据 [R11] |
 
 **语言边界：** 应用、主进程、preload 和 worker 全部使用 TypeScript；样式和数据库迁移分别使用 CSS 与 SQL。Electron 和 better-sqlite3 含原生运行时/依赖，团队无需编写 Rust 或 C++。缺少目标版本的预编译模块时，构建机可能需要 C++ Build Tools 和 Python；终端用户不需要开发工具链。原生模块应匹配 Electron 的运行时和目标架构 [R7]。
 
@@ -103,13 +103,13 @@ flowchart TB
 
 Electron 的单应用实例包含多个操作系统进程；数据库 worker 是 Node.js 工作线程，不是独立服务 [R1][R5]。
 
-| 模块     | 职责                                                          | 依赖边界                                                       |
-| -------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| Renderer | 展示、表单、焦点、筛选、恢复区域、提交状态                    | 只调用 window.pickup，不接触文件系统、SQL 或 Electron 原始 API |
-| Preload  | 通过 contextBridge 暴露固定业务方法和事件订阅                 | 不承载任务状态规则；打包成自包含脚本，兼容沙箱                 |
-| Main     | 校验来源与请求、转发 worker、管理窗口与系统 API、分发提交通知 | 不持有可独立修改的任务副本，不在消息处理中执行同步数据库操作   |
-| Worker   | 校验任务当前状态/版本、幂等处理、事务和查询、迁移             | 唯一数据库访问者；不调用 BrowserWindow 或 globalShortcut       |
-| Shared   | DTO、请求 schema、错误码、状态枚举                            | 不导入 Electron、React、数据库或操作系统 API                   |
+| 模块 | 职责 | 依赖边界 |
+| --- | --- | --- |
+| Renderer | 展示、表单、焦点、筛选、恢复区域、提交状态 | 只调用 window.pickup，不接触文件系统、SQL 或 Electron 原始 API |
+| Preload | 通过 contextBridge 暴露固定业务方法和事件订阅 | 不承载任务状态规则；打包成自包含脚本，兼容沙箱 |
+| Main | 校验来源与请求、转发 worker、管理窗口与系统 API、分发提交通知 | 不持有可独立修改的任务副本，不在消息处理中执行同步数据库操作 |
+| Worker | 校验任务当前状态/版本、幂等处理、事务和查询、迁移 | 唯一数据库访问者；不调用 BrowserWindow 或 globalShortcut |
+| Shared | DTO、请求 schema、错误码、状态枚举 | 不导入 Electron、React、数据库或操作系统 API |
 
 系统设置涉及 OS 调用，由 main 协调；业务数据修改全部路由至 worker。worker 串行处理消息，事务函数内没有 await。数据库 worker 意外退出时停止接受新写入，保留 renderer 输入，提示重启恢复；MVP 不构造自动无限重启机制。
 
@@ -117,11 +117,11 @@ Electron 的单应用实例包含多个操作系统进程；数据库 worker 是
 
 ### 4.1 窗口定义
 
-| 窗口    | 行为                                                                               |
-| ------- | ---------------------------------------------------------------------------------- |
-| main    | 工作台、状态列表、详情、设置和收尾；详情等先使用窗口内模态界面                     |
+| 窗口 | 行为 |
+| --- | --- |
+| main | 工作台、状态列表、详情、设置和收尾；详情等先使用窗口内模态界面 |
 | capture | 唯一快速记录窗口，所有“记一件事”入口唤起同一实例；隐藏预热，默认仅标题，备注可展开 |
-| widget  | 独立轻量桌面入口，可移动、收起、隐藏；默认不置顶，用户可开启置顶；仅在启用时创建   |
+| widget | 独立轻量桌面入口，可移动、收起、隐藏；默认不置顶，用户可开启置顶；仅在启用时创建 |
 
 三个窗口共享同一 renderer 工程和组件，以固定窗口类型选择根组件。窗口类型由 main 创建登记；renderer 传入的查询参数不构成权限证明。
 
@@ -154,18 +154,18 @@ renderer 崩溃后可重建窗口并读取数据库；不根据 renderer 的残�
 
 Task 使用 UUID 标识；允许同名标题。内部状态为 todo、doing、paused、waiting、done、cancelled，界面中文名称与 PRD 对应。
 
-| 命令                        | 来源                    | 结果/约束                                                                                           |
-| --------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------- |
-| createTask                  | 新记录                  | todo；不改变当前任务                                                                                |
-| startTask                   | todo / paused / waiting | 无当前任务时进入 doing；已有其他当前任务时返回 NEED_SWITCH，不直接修改                              |
-| switchTask                  | doing + 可开始目标      | 原任务 paused、目标 doing，可附带原任务断点；一个事务                                               |
-| pauseTask                   | doing                   | paused，可附断点；允许无下一任务                                                                    |
-| markWaiting                 | todo / doing / paused   | waiting，可选等待原因与回看时间（check_back_at）；原 doing 自然释放当前位；清除命中的下次开工引用   |
-| resolveWaiting              | waiting                 | todo；保留原断点和历史。**只接受 waiting**（命令来源前置条件见 21.9）                               |
-| completeTask / cancelTask   | 任意未结束状态          | done / cancelled；记录结束时间，清除命中的下次开工引用                                              |
-| reopenTask                  | done / cancelled        | todo，清空有效 ended_at，保留断点和状态历史；**只接受 done / cancelled**（命令来源前置条件见 21.9） |
-| updateTask / saveBreakpoint | 编辑 / 显式保存断点     | 不改变状态；空断点不覆盖历史                                                                        |
-| setNextUp                   | 指定未结束任务或清空    | 只修改全局可选引用，不开始任务                                                                      |
+| 命令 | 来源 | 结果/约束 |
+| --- | --- | --- |
+| createTask | 新记录 | todo；不改变当前任务 |
+| startTask | todo / paused / waiting | 无当前任务时进入 doing；已有其他当前任务时返回 NEED_SWITCH，不直接修改 |
+| switchTask | doing + 可开始目标 | 原任务 paused、目标 doing，可附带原任务断点；一个事务 |
+| pauseTask | doing | paused，可附断点；允许无下一任务 |
+| markWaiting | todo / doing / paused | waiting，可选等待原因与回看时间（check_back_at）；原 doing 自然释放当前位；清除命中的下次开工引用 |
+| resolveWaiting | waiting | todo；保留原断点和历史。**只接受 waiting**（命令来源前置条件见 21.9） |
+| completeTask / cancelTask | 任意未结束状态 | done / cancelled；记录结束时间，清除命中的下次开工引用 |
+| reopenTask | done / cancelled | todo，清空有效 ended_at，保留断点和状态历史；**只接受 done / cancelled**（命令来源前置条件见 21.9） |
+| updateTask / saveBreakpoint | 编辑 / 显式保存断点 | 不改变状态；空断点不覆盖历史 |
+| setNextUp | 指定未结束任务或清空 | 只修改全局可选引用，不开始任务 |
 
 当前任务始终查询 status = doing，不保存另一份 current_task_id。schema 3 起最新断点按 HLC、UUID 选取，避免远端旧记录晚到覆盖新断点；原始进展、下一步和参考内容分别保存。单句输入映射到 next_step，进展和参考为可选字段。
 
@@ -179,13 +179,13 @@ Task 使用 UUID 标识；允许同名标题。内部状态为 todo、doing、pa
 
 业务数据库位于 app.getPath('userData') 下的 data/pickup.sqlite；固定应用标识后保持路径稳定 [R3]。该目录不是安装目录，也不是同步目录。MVP 不开放用户改选数据库路径，不将其放入网络盘或云盘同步目录。
 
-| 表               | 用途                                                        |
-| ---------------- | ----------------------------------------------------------- |
-| tasks            | 当前任务内容、有效状态、有效结束时间和乐观并发版本          |
-| breakpoints      | 每次非空显式保存的断点，追加保留                            |
+| 表 | 用途 |
+| --- | --- |
+| tasks | 当前任务内容、有效状态、有效结束时间和乐观并发版本 |
+| breakpoints | 每次非空显式保存的断点，追加保留 |
 | task_transitions | 创建及状态变化的轻量历史，支持重新打开后保留旧完成/取消记录 |
-| app_state        | 单行配置：下次开工引用、全局版本、草稿与偏好                |
-| command_receipts | 已提交命令回执，支持结果丢失后的幂等重试                    |
+| app_state | 单行配置：下次开工引用、全局版本、草稿与偏好 |
+| command_receipts | 已提交命令回执，支持结果丢失后的幂等重试 |
 
 task_transitions 记录历史，不作为状态重放来源。查询当前状态直接读取 tasks；不建立事件溯源或独立读模型。
 
@@ -302,16 +302,9 @@ type SwitchTaskInput = MutationMeta & {
   breakpoint?: { progress: string; nextStep: string; referenceText: string };
 };
 type AppErrorCode =
-  | "VALIDATION_ERROR"
-  | "NOT_FOUND"
-  | "STATE_CONFLICT"
-  | "NEED_SWITCH"
-  | "COMMAND_ID_REUSED"
-  | "STORAGE_ERROR"
-  | "DB_UNAVAILABLE"
-  | "SHORTCUT_CONFLICT"
-  | "SYSTEM_SETTING_ERROR"
-  | "OUTCOME_UNKNOWN";
+  | 'VALIDATION_ERROR' | 'NOT_FOUND' | 'STATE_CONFLICT' | 'NEED_SWITCH'
+  | 'COMMAND_ID_REUSED' | 'STORAGE_ERROR' | 'DB_UNAVAILABLE'
+  | 'SHORTCUT_CONFLICT' | 'SYSTEM_SETTING_ERROR' | 'OUTCOME_UNKNOWN';
 type Result<T> =
   | { ok: true; value: T; revision: number }
   | { ok: false; code: AppErrorCode; retryable: boolean; message: string };
@@ -320,18 +313,18 @@ type StateChanged = { revision: number };
 
 定义位于 shared/contracts.ts；输入 schema 与类型保持同一来源。main → worker 使用 requestId 关联单次消息，应答后移除 pending；requestId 与跨重试不变的 commandId 是两种标识。
 
-| API 组     | 方法与关键输入                                                                                       |
-| ---------- | ---------------------------------------------------------------------------------------------------- |
-| 查询       | getWorkspaceSnapshot、listTasks（状态、分页）、getTaskDetail、getDailyReview（由 main 计算日期边界） |
-| 创建/编辑  | createTask（commandId、标题、备注、draftVersion）；updateTask（TaskRef、标题、备注）                 |
-| 调度       | startTask、switchTask、pauseTask、markWaiting、resolveWaiting                                        |
-| 结束       | completeTask、cancelTask、reopenTask                                                                 |
-| 断点       | saveBreakpoint（TaskRef、结构化可选字段）                                                            |
-| 收尾       | setNextUp（目标/空、expectedNextUpVersion）；finishDailyReview（保留/暂停、预期当前任务及可选断点）  |
-| 草稿       | getDraft、saveDraft / clearDraft（expectedDraftVersion）；单一 capture 为编辑入口                    |
-| 设置       | getPreferences、updatePreference；系统设置由 main 协调执行                                           |
-| 状态与事件 | getCommandResult（commandId）、onStateChanged（返回取消订阅函数）                                    |
-| 窗口       | showMain、showCapture、hideWidget、quit；由 main 执行，不接受任意文件路径或窗口脚本                  |
+| API 组 | 方法与关键输入 |
+| --- | --- |
+| 查询 | getWorkspaceSnapshot、listTasks（状态、分页）、getTaskDetail、getDailyReview（由 main 计算日期边界） |
+| 创建/编辑 | createTask（commandId、标题、备注、draftVersion）；updateTask（TaskRef、标题、备注） |
+| 调度 | startTask、switchTask、pauseTask、markWaiting、resolveWaiting |
+| 结束 | completeTask、cancelTask、reopenTask |
+| 断点 | saveBreakpoint（TaskRef、结构化可选字段） |
+| 收尾 | setNextUp（目标/空、expectedNextUpVersion）；finishDailyReview（保留/暂停、预期当前任务及可选断点） |
+| 草稿 | getDraft、saveDraft / clearDraft（expectedDraftVersion）；单一 capture 为编辑入口 |
+| 设置 | getPreferences、updatePreference；系统设置由 main 协调执行 |
+| 状态与事件 | getCommandResult（commandId）、onStateChanged（返回取消订阅函数） |
+| 窗口 | showMain、showCapture、hideWidget、quit；由 main 执行，不接受任意文件路径或窗口脚本 |
 
 已结束列表和断点历史按需分页。工作区快照包含当前任务、各状态计数、推荐摘要和下次事项，不携带全部历史正文。快照内各字段在一次一致读取中计算。
 
@@ -454,15 +447,15 @@ completeTask 提交任务结束状态和历史，同时清除命中的 next_up �
 
 ### 12.1 性能验证
 
-| 项目      | 指标/方法                                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
-| 热唤起    | PRD P95 ≤ 500 ms；从 main 收到快捷键回调到 capture 标题实际获得可输入焦点，另用人工端到端观察覆盖 OS 按键入口 |
-| 保存/切换 | PRD P95 ≤ 1 s；从用户提交到事务确认及界面结果可见，包含 IPC 与同步刷新                                        |
-| 数据规模  | 1,000 件任务，每件最多 10 条短文本断点；属于首轮基准，不是产品硬上限                                          |
-| 窗口组合  | 主窗口打开/隐藏、widget 打开/隐藏、capture 热唤起分别测量                                                     |
-| 资源观测  | 记录 Electron 全部进程总内存和 CPU；记录空闲、切换、多窗口三种场景，不只测 main                               |
-| 长历史    | 列表默认分页 50 条，详情历史按需加载；不在每次刷新传输 10,000 条断点                                          |
-| 冷启动    | 单独记录，不混入 PRD 已运行状态下的热唤起指标                                                                 |
+| 项目 | 指标/方法 |
+| --- | --- |
+| 热唤起 | PRD P95 ≤ 500 ms；从 main 收到快捷键回调到 capture 标题实际获得可输入焦点，另用人工端到端观察覆盖 OS 按键入口 |
+| 保存/切换 | PRD P95 ≤ 1 s；从用户提交到事务确认及界面结果可见，包含 IPC 与同步刷新 |
+| 数据规模 | 1,000 件任务，每件最多 10 条短文本断点；属于首轮基准，不是产品硬上限 |
+| 窗口组合 | 主窗口打开/隐藏、widget 打开/隐藏、capture 热唤起分别测量 |
+| 资源观测 | 记录 Electron 全部进程总内存和 CPU；记录空闲、切换、多窗口三种场景，不只测 main |
+| 长历史 | 列表默认分页 50 条，详情历史按需加载；不在每次刷新传输 10,000 条断点 |
+| 冷启动 | 单独记录，不混入 PRD 已运行状态下的热唤起指标 |
 
 首次基线建议 Windows 11 x64、四核 CPU、8 GB 内存、SSD，100% 与 150% 缩放；记录实际 CPU 型号、系统/应用版本和后台负载。自动化性能场景至少采集 100 次操作并报告 P50/P95/最大值；内存和安装包门槛待首个可安装版本实测后确定。
 
@@ -543,15 +536,15 @@ main 和 worker 通过 shared 契约通信，不互相导入执行入口；rende
 
 ## 15. 需求追踪与验收
 
-| PRD | 实现落点                               | 核心验收                                                             |
-| --- | -------------------------------------- | -------------------------------------------------------------------- |
-| F01 | capture、createTask、草稿版本          | Enter 稍后处理、中文 IME、备注草稿、同请求去重、原当前任务不变       |
-| F02 | main/widget、快照广播                  | 三窗口一致、隐藏入口、多显示器回到可见区域、长文本                   |
-| F03 | switchTask/pauseTask 事务              | 断点和两个状态一起提交/回滚、取消切换、自我切换无变化                |
-| F04 | completeTask、推荐查询、reopenTask     | 最近暂停推荐、waiting 排除、暂不开始、误完成恢复、不打断其他当前任务 |
-| F05 | 状态命令与列表查询                     | 状态转换表覆盖、等待转 todo、编辑不变排序、取消/重新打开             |
-| F06 | 收尾查询、setNextUp、finishDailyReview | 跨日列表、当前任务候选、暂停或保留、开工引用有效性、日期重算         |
-| F07 | worker/迁移、main 生命周期/system      | 异常退出、写入失败、快捷键冲突、单实例、开机启动默认关闭             |
+| PRD | 实现落点 | 核心验收 |
+| --- | --- | --- |
+| F01 | capture、createTask、草稿版本 | Enter 稍后处理、中文 IME、备注草稿、同请求去重、原当前任务不变 |
+| F02 | main/widget、快照广播 | 三窗口一致、隐藏入口、多显示器回到可见区域、长文本 |
+| F03 | switchTask/pauseTask 事务 | 断点和两个状态一起提交/回滚、取消切换、自我切换无变化 |
+| F04 | completeTask、推荐查询、reopenTask | 最近暂停推荐、waiting 排除、暂不开始、误完成恢复、不打断其他当前任务 |
+| F05 | 状态命令与列表查询 | 状态转换表覆盖、等待转 todo、编辑不变排序、取消/重新打开 |
+| F06 | 收尾查询、setNextUp、finishDailyReview | 跨日列表、当前任务候选、暂停或保留、开工引用有效性、日期重算 |
+| F07 | worker/迁移、main 生命周期/system | 异常退出、写入失败、快捷键冲突、单实例、开机启动默认关闭 |
 
 必须包含的故障测试：
 
@@ -568,46 +561,46 @@ main 和 worker 通过 shared 契约通信，不互相导入执行入口；rende
 
 ## 16. 原型迁移清单
 
-| 原型行为                          | 工程要求                                   |
-| --------------------------------- | ------------------------------------------ |
+| 原型行为 | 工程要求 |
+| --- | --- |
 | localStorage 整对象写入，先改内存 | SQLite 事务提交确认，renderer 保留失败输入 |
-| 开始和切换顺带改 nextUp           | 独立保存用户选择，开始任务不覆盖它         |
-| updated 同时作为暂停排序时间      | 使用 status_changed_at 和稳定次序          |
-| 今日日期固定、断点仅 HH:mm        | UTC 完整时间和本地日期范围查询             |
-| capture 重开清空备注              | 标题和备注共同进入草稿                     |
-| 取消没有统一 ended_at             | 完成和取消记录有效结束时间及状态历史       |
-| 收尾排除 doing，缺少当天完成清单  | 补齐 F06 的列表、操作和两种收尾结果        |
-| 设置只是布尔值、N 只在页面监听    | 实现系统快捷键、托盘、单实例和开机启动     |
-| 外链图标/图片和无限动画           | 资源本地交付，减少空闲渲染                 |
-| 桌面入口没有独立实现              | 补齐可移动、收起、隐藏、置顶和位置恢复     |
+| 开始和切换顺带改 nextUp | 独立保存用户选择，开始任务不覆盖它 |
+| updated 同时作为暂停排序时间 | 使用 status_changed_at 和稳定次序 |
+| 今日日期固定、断点仅 HH:mm | UTC 完整时间和本地日期范围查询 |
+| capture 重开清空备注 | 标题和备注共同进入草稿 |
+| 取消没有统一 ended_at | 完成和取消记录有效结束时间及状态历史 |
+| 收尾排除 doing，缺少当天完成清单 | 补齐 F06 的列表、操作和两种收尾结果 |
+| 设置只是布尔值、N 只在页面监听 | 实现系统快捷键、托盘、单实例和开机启动 |
+| 外链图标/图片和无限动画 | 资源本地交付，减少空闲渲染 |
+| 桌面入口没有独立实现 | 补齐可移动、收起、隐藏、置顶和位置恢复 |
 
 原型保留为设计参考；提取视觉变量和布局到 React 组件。演示状态逻辑不直接作为生产业务服务；示例数据仅用于明确隔离的测试环境。
 
 ## 17. 实施顺序
 
-| 阶段              | 产出                                                   | 通过条件                                               |
-| ----------------- | ------------------------------------------------------ | ------------------------------------------------------ |
+| 阶段 | 产出 | 通过条件 |
+| --- | --- | --- |
 | M1 工程与桌面验证 | TS 工程、React 页面、worker/SQLite、可安装包、快捷入口 | 安装后 native 模块/worker 可用；初步测量热唤起与输入法 |
-| M2 核心业务       | F01/F03/F04、数据库约束和回执、错误处理                | 创建→切换→完成→恢复及失败/重复请求用例通过             |
-| M3 完整 P0        | F02/F05/F06/F07、窗口偏好、系统设置、跨日展示          | PRD 全部 P0 与多窗口专项通过                           |
-| M4 发布与试用     | 性能记录、迁移/升级验收、安装包、试用说明              | 发布阻断项清零，开展五个工作日试用                     |
+| M2 核心业务 | F01/F03/F04、数据库约束和回执、错误处理 | 创建→切换→完成→恢复及失败/重复请求用例通过 |
+| M3 完整 P0 | F02/F05/F06/F07、窗口偏好、系统设置、跨日展示 | PRD 全部 P0 与多窗口专项通过 |
+| M4 发布与试用 | 性能记录、迁移/升级验收、安装包、试用说明 | 发布阻断项清零，开展五个工作日试用 |
 
 阶段仅用于控制实现顺序，P0 范围不缩减。完成 M1 的构建和安装验证后，再估算剩余工作量；本文件不承诺上线日期。
 
 ## 18. 风险和待验证事项
 
-| 项目                    | 当前处理                                             | 验证/决策点                                       |
-| ----------------------- | ---------------------------------------------------- | ------------------------------------------------- |
-| 团队 Rust 经验有限      | 全部业务改为 TypeScript、React；Tauri/Vue 推荐已替换 | 已根据用户要求确定                                |
-| 原生依赖 ABI            | 固定 Electron/better-sqlite3 组合、目标架构重建      | M1 安装后验证；必要时构建机配编译工具             |
-| 同步 SQLite/磁盘等待    | 单 worker，main 不执行数据库调用                     | 保存 P95 与故障注入                               |
-| Electron 多窗口资源占用 | capture 预热、widget 按需、摘要查询                  | M1 记录总进程内存/CPU，再设量化门槛               |
-| 最低系统和 CPU 架构     | 暂按 Windows 11 x64                                  | 若实际用户含 Windows 10/ARM64，扩展构建及测试矩阵 |
-| 轻量入口交互            | 独立窗口，默认非置顶                                 | 补设计尺寸、收起形态、快捷键与 DPI 走查           |
-| 系统设置非原子          | 应用/回滚/读回实际设置                               | 注册冲突、保存失败、系统限制及升级路径专项        |
-| 日期统计口径            | 当前有效 done，历史另存                              | 产品要求历史完成统计时更新查询和验收              |
-| 分发与签名              | 小范围手动安装，正式发布落实签名                     | 发布渠道和证书由交付方确定                        |
-| 本地保存与设备备份      | 升级前保护副本；用户备份 P1                          | 长期使用前复核导出/备份优先级                     |
+| 项目 | 当前处理 | 验证/决策点 |
+| --- | --- | --- |
+| 团队 Rust 经验有限 | 全部业务改为 TypeScript、React；Tauri/Vue 推荐已替换 | 已根据用户要求确定 |
+| 原生依赖 ABI | 固定 Electron/better-sqlite3 组合、目标架构重建 | M1 安装后验证；必要时构建机配编译工具 |
+| 同步 SQLite/磁盘等待 | 单 worker，main 不执行数据库调用 | 保存 P95 与故障注入 |
+| Electron 多窗口资源占用 | capture 预热、widget 按需、摘要查询 | M1 记录总进程内存/CPU，再设量化门槛 |
+| 最低系统和 CPU 架构 | 暂按 Windows 11 x64 | 若实际用户含 Windows 10/ARM64，扩展构建及测试矩阵 |
+| 轻量入口交互 | 独立窗口，默认非置顶 | 补设计尺寸、收起形态、快捷键与 DPI 走查 |
+| 系统设置非原子 | 应用/回滚/读回实际设置 | 注册冲突、保存失败、系统限制及升级路径专项 |
+| 日期统计口径 | 当前有效 done，历史另存 | 产品要求历史完成统计时更新查询和验收 |
+| 分发与签名 | 小范围手动安装，正式发布落实签名 | 发布渠道和证书由交付方确定 |
+| 本地保存与设备备份 | 升级前保护副本；用户备份 P1 | 长期使用前复核导出/备份优先级 |
 
 这些事项不阻塞文档基线和工程初始化；凡影响最低支持范围或发布承诺的项，需要在对应验收前落实，不视作已测试通过。
 
@@ -630,12 +623,12 @@ main 和 worker 通过 shared 契约通信，不互相导入执行入口；rende
 
 ## 20. 变更记录
 
-| 日期       | 版本 | 变更                                                                                                                                                                               |
-| ---------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-09-09 | v1.0 | 按用户确认的 TypeScript 与 React 约束采用 Electron，明确进程职责、SQLite 事务、IPC、窗口同步、恢复、交付和验收基线                                                                 |
+| 日期 | 版本 | 变更 |
+| --- | --- | --- |
+| 2026-09-09 | v1.0 | 按用户确认的 TypeScript 与 React 约束采用 Electron，明确进程职责、SQLite 事务、IPC、窗口同步、恢复、交付和验收基线 |
 | 2026-09-11 | v1.1 | 追加第 21 节：业务后端实现回写与三处语义澄清（版本递增粒度、草稿/偏好不递增工作区 revision、等待中重复标记）；接口语义移交 [IPC-CONTRACT.md](IPC-CONTRACT.md) 维护，类型以代码为准 |
-| 2026-09-11 | v1.2 | 追加 21.9—21.13：命令来源状态前置条件、收尾当前任务一致性、本地日期边界改用平台原生能力、启动阶段退出的初始化结算，及对应的集成覆盖补充                                            |
-| 2026-09-12 | v1.3 | 桌面集成落地（托盘、快捷键、capture/widget、关闭隐藏、登录项协调）；收尾完成清单分页；21.8 回写                                                                                    |
+| 2026-09-11 | v1.2 | 追加 21.9—21.13：命令来源状态前置条件、收尾当前任务一致性、本地日期边界改用平台原生能力、启动阶段退出的初始化结算，及对应的集成覆盖补充 |
+| 2026-09-12 | v1.3 | 桌面集成落地（托盘、快捷键、capture/widget、关闭隐藏、登录项协调）；收尾完成清单分页；21.8 回写 |
 
 ## 21. 业务后端实现回写与澄清
 
@@ -728,3 +721,4 @@ AI 默认关闭，仅桌面端提供（移动端 `ai` 返回 unsupported）。�
 `pickup:ai` 的测试连接与生成汇报在 main 进程执行：从 worker 读取配置和当天收尾数据，在 main 解密密钥，通过 Electron `net.fetch`（遵循系统代理）发出单次请求，不自动重试，超时 60 秒。renderer CSP 仍为 `connect-src 'self'`，不直接访问外部 AI 服务。
 
 设置中的「获取模型」同样在 main 发出单次 GET 请求（OpenAI 兼容与 OpenAI Responses 均为 `/models`、Anthropic `/v1/models`、Gemini `models` 列表中支持 `generateContent` 的模型），结果只用于下拉选择，不落库；模型名称仍可手动输入。请求适配四种接口格式：OpenAI 兼容 Chat Completions（DeepSeek、通义千问、Kimi、本机 Ollama 及自定义服务）、OpenAI Responses `/responses`（OpenAI 预设默认，不传 `temperature`，`store: false`）、Anthropic Messages、Google Gemini `generateContent`。提示词只包含当天已完成和未完成事项的标题、备注、最近断点和等待原因，不含 Obsidian 笔记或任务 ID；生成结果可在今日收尾中编辑、复制，写入 Obsidian 时附在当天区块的「明日站会」小节。剪贴板写入由 main 完成，因为 renderer 的权限请求一律拒绝。
+
