@@ -259,7 +259,10 @@ describe("createObsidianService (SQLite + Vault filesystem)", () => {
           breakpoint: {
             progress,
             nextStep: "核对发送结果",
-            referenceText: "批次 A\n批次 B",
+            referenceText:
+              progress === "开始通知商家"
+                ? "services:\n  worker:\n    image: pickup"
+                : "批次 A\n批次 B",
           },
         });
       }
@@ -316,6 +319,9 @@ describe("createObsidianService (SQLite + Vault filesystem)", () => {
       );
       expect(after).toContain("**下一步**：核对发送结果");
       expect(after).toContain("**参考文本**：批次 A  \n    批次 B");
+      expect(after).toContain(
+        "  - **参考文本**：\n    ```\n    services:\n      worker:\n        image: pickup\n    ```",
+      );
       await exportDay(firstDay, true);
       expect(fs.readFileSync(notePath, "utf8")).toBe(after);
     } finally {

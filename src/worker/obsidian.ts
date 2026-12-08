@@ -441,15 +441,27 @@ function addMarkdownField(
   label: string,
   value: string,
 ) {
-  if (!value.trim()) return;
-  const text = value
-    .trim()
-    .split(/\r?\n/)
-    .map((line) =>
-      markdownText(line.trim())
-        .replace(/^([-+])(?=\s|-)/, "\\$1")
-        .replace(/^(\d+)([.)])(?=\s)/, "$1\\$2"),
+  const content = value.replace(/^(?:[^\S\r\n]*\r?\n)+/, "").trimEnd();
+  if (!content) return;
+  const fieldLines = content.split(/\r?\n/).map((line) => line.trimEnd());
+  if (fieldLines.some((line) => /^\s/.test(line))) {
+    const fence = "`".repeat(
+      Math.max(3, ...(content.match(/`+/g) ?? []).map((run) => run.length + 1)),
     );
+    const continuation = indent + "  ";
+    lines.push(
+      `${indent}- **${label}**：`,
+      continuation + fence,
+      ...fieldLines.map((line) => continuation + line),
+      continuation + fence,
+    );
+    return;
+  }
+  const text = fieldLines.map((line) =>
+    markdownText(line)
+      .replace(/^([-+])(?=\s|-)/, "\\$1")
+      .replace(/^(\d+)([.)])(?=\s)/, "$1\\$2"),
+  );
   lines.push(`${indent}- **${label}**：${text.join(`  \n${indent}  `)}`);
 }
 
