@@ -1,5 +1,11 @@
 # PickUp 验证记录
 
+## 2026-12-08 · 1.5.1 发版准备
+
+- [#45](https://github.com/yoob52/PickUp/pull/45) 桌面端和 Android 的应用内更新下载可取消，下载停滞时会超时；取消或超时后可重新下载。
+- [#46](https://github.com/yoob52/PickUp/pull/46) 桌面端和移动端设置新增「清空历史数据和配置」。确认后删除本机任务、历史记录和草稿，恢复默认设置并断开本机同步，不删除同步服务器和其他设备的数据。
+- 根包及锁文件版本为 `1.5.1`；Android 和 iOS 从根包派生版本号 `1.5.1` 和构建号 `10501`。包内冒烟的 `EXPECTED_BRIDGE_METHODS` 已包含新增的 `cancelUpdateDownload` 和 `clearLocalData`，与 preload 暴露的清单一致。正式安装器与跨平台打包结果以 `v1.5.1` 标签触发的 GitHub Actions 为准。
+
 ## 2026-12-08 · 1.5.0 发版准备
 
 - [#40](https://github.com/yoob52/PickUp/pull/40) 桌面端检查更新和下载安装包改用 Electron `net.fetch`，跟随系统代理；移动端更新逻辑不变。
