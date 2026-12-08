@@ -37,6 +37,8 @@ type Overlay =
   | { type: "sync" }
   | { type: "capture" };
 
+const ENDED_PAGE_SIZE = 20;
+
 export function MainApp() {
   function openCapture() {
     if (window.pickup.host === "mobile") setOverlay({ type: "capture" });
@@ -48,6 +50,7 @@ export function MainApp() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [filter, setFilter] = useState<BoardFilter>("unfinished");
   const [ended, setEnded] = useState<Page<TaskSummary> | null>(null);
+  const [endedRequest, setEndedRequest] = useState({ page: 1 });
   const [endedLoading, setEndedLoading] = useState(false);
   const [resumeHighlight, setResumeHighlight] = useState(false);
   const [savedUnsynced, setSavedUnsynced] = useState(false);
@@ -60,7 +63,6 @@ export function MainApp() {
     setSavedUnsynced(!refreshed),
   );
   const boardRef = useRef<HTMLElement | null>(null);
-  const endedGen = useRef(0);
   const completePending =
     useRef(
       createPending<{
@@ -99,17 +101,36 @@ export function MainApp() {
 
   useEffect(() => {
     if (filter !== "ended") return;
-    const gen = ++endedGen.current;
+    let active = true;
+    const page = endedRequest.page;
     setEndedLoading(true);
     void window.pickup
-      .listTasks({ statuses: ["done", "cancelled"], offset: 0, limit: 50 })
+      .listTasks({
+        statuses: ["done", "cancelled"],
+        offset: (page - 1) * ENDED_PAGE_SIZE,
+        limit: ENDED_PAGE_SIZE,
+      })
       .then((result) => {
-        if (gen !== endedGen.current) return;
+        if (!active) return;
+        if (result.ok) {
+          const lastPage = Math.max(
+            1,
+            Math.ceil(result.value.total / ENDED_PAGE_SIZE),
+          );
+          if (page > lastPage) {
+            setEndedRequest({ page: lastPage });
+            return;
+          }
+          setEnded(result.value);
+        } else {
+          notify(result.message, "error");
+        }
         setEndedLoading(false);
-        if (result.ok) setEnded(result.value);
-        else notify(result.message, "error");
       });
-  }, [filter, snapshot.revision, notify]);
+    return () => {
+      active = false;
+    };
+  }, [filter, endedRequest, snapshot.revision, notify]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -252,28 +273,18 @@ export function MainApp() {
     }
   }
 
-  async function loadMoreEnded() {
-    if (!ended || !ended.hasMore) return;
-    const gen = endedGen.current;
-    const page = ended;
-    const result = await window.pickup.listTasks({
-      statuses: ["done", "cancelled"],
-      offset: page.offset + page.limit,
-      limit: page.limit,
-    });
-    if (gen !== endedGen.current) return;
-    if (!result.ok) {
-      notify(result.message, "error");
-      return;
+  function changeFilter(next: BoardFilter) {
+    if (next === filter) return;
+    if (next === "ended") {
+      setEnded(null);
+      setEndedRequest({ page: 1 });
+      setEndedLoading(true);
     }
-    setEnded({
-      ...result.value,
-      items: [...page.items, ...result.value.items],
-    });
+    setFilter(next);
   }
 
   function focusBoard(next: BoardFilter) {
-    setFilter(next);
+    changeFilter(next);
     boardRef.current?.scrollIntoView({ block: "start" });
   }
 
@@ -380,10 +391,10 @@ export function MainApp() {
           unfinished={snapshot.unfinished}
           ended={ended}
           endedLoading={endedLoading}
-          onFilter={setFilter}
+          onFilter={changeFilter}
           onOpen={(task) => setOverlay({ type: "detail", taskId: task.id })}
           onStart={(task) => void startTask(task)}
-          onLoadMore={() => void loadMoreEnded()}
+          onEndedPage={(page) => setEndedRequest({ page })}
         />
         <aside className="workspace-aside">
           <div className="metrics" aria-label="工作区统计">

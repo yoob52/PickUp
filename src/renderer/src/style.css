@@ -891,6 +891,10 @@ html[data-window="main"] #root {
   padding: 14px 10px;
 }
 
+.task-board .section-head h3 {
+  scroll-margin-top: 16px;
+}
+
 .section-head h3 {
   margin: 0;
   color: var(--ink);
@@ -1115,20 +1119,120 @@ html[data-window="main"] #root {
   border-color: transparent;
 }
 
-.load-more {
-  width: 100%;
-  margin-top: 8px;
-  padding: 10px;
-  color: var(--accent-strong);
-  background: transparent;
-  border: 1px dashed var(--line-dark);
-  border-radius: var(--radius);
-  font-size: 13px;
-  font-weight: 600;
+.ended-pagination {
+  container: ended-pagination / inline-size;
+  margin: 8px 10px 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 
-.load-more:hover:not(:disabled) {
+.pagination-content,
+.pagination-links,
+.pagination-numbers {
+  display: flex;
+  align-items: center;
+}
+
+.pagination-content {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 0 6px;
+}
+
+.pagination-range,
+.pagination-indicator {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pagination-range {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.pagination-range strong,
+.pagination-indicator strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.pagination-links {
+  gap: 8px;
+}
+
+.pagination-numbers {
+  gap: 4px;
+}
+
+.pagination-button,
+.pagination-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pagination-step {
+  border-color: var(--line-dark);
+}
+
+.pagination-button:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.pagination-button[aria-current="page"],
+.pagination-button[aria-current="page"]:hover {
   background: var(--accent-soft);
+  border-color: #f0592b40;
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.pagination-ellipsis {
+  color: var(--muted);
+}
+
+.pagination-indicator {
+  display: none;
+}
+
+@container ended-pagination (max-width: 540px) {
+  .pagination-content {
+    gap: 8px;
+    padding: 10px 0 4px;
+  }
+
+  .pagination-links {
+    gap: 6px;
+  }
+
+  .pagination-numbers,
+  .pagination-step-label {
+    display: none;
+  }
+
+  .pagination-indicator {
+    display: inline-block;
+    min-width: 36px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .pagination-step {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 /* Recovery. */
