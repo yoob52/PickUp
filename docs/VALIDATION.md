@@ -1,5 +1,13 @@
 # PickUp 验证记录
 
+## 2026-12-08 · 1.5.0 发版准备
+
+- [#40](https://github.com/yoob52/PickUp/pull/40) 桌面端检查更新和下载安装包改用 Electron `net.fetch`，跟随系统代理；移动端更新逻辑不变。
+- [#41](https://github.com/yoob52/PickUp/pull/41) 桌面端新增默认关闭的 AI 助手，可在「今日收尾」生成、编辑和复制明日站会汇报，也可随 Obsidian 每日笔记导出；API Key 在本机加密保存，移动端暂不提供 AI 功能。
+- [#42](https://github.com/yoob52/PickUp/pull/42) AI 设置支持从服务商获取模型列表并在下拉框中选择，也可手动输入模型。
+- [#43](https://github.com/yoob52/PickUp/pull/43) 新增 OpenAI Responses 接口格式并设为 OpenAI 预设的默认格式；现有配置保留，Anthropic 继续使用 Messages。
+- 根包及锁文件版本为 `1.5.0`；Android 和 iOS 从根包派生版本号 `1.5.0` 和构建号 `10500`。包内冒烟的 `EXPECTED_BRIDGE_METHODS` 已包含 #41 新增的 `ai`，与 preload 暴露的清单一致。正式安装器与跨平台打包结果以 `v1.5.0` 标签触发的 GitHub Actions 为准。
+
 ## 2026-12-08 · AI 模型列表获取
 
 AI 助手设置中，填好接口地址并保存 API Key 后可点「获取模型」，从服务商接口拉取可用模型并在下拉框中选择；下拉框保留「手动输入…」，也可直接填写列表外的模型。单元测试覆盖三种格式的列表请求、解析（去重、排序，Gemini 仅保留可对话模型）和空列表提示，组件测试覆盖获取、选择保存和切回手动输入。
