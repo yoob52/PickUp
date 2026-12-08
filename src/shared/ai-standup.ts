@@ -68,6 +68,9 @@ export function buildStandupPrompt(
 ): { system: string; user: string } {
   const lines: string[] = [`日期：${source.dayKey}`, ""];
   const completed = source.completed.slice(0, COMPLETED_MAX);
+  const omitted = (total: number, shown: number) => {
+    if (total > shown) lines.push(`（另有 ${total - shown} 项未列出）`);
+  };
   lines.push(`今天已完成（${source.completed.length} 项）：`);
   if (completed.length === 0) lines.push("（无）");
   completed.forEach((task, index) => {
@@ -75,13 +78,13 @@ export function buildStandupPrompt(
     pushField(lines, "备注", task.note);
     pushField(lines, "最后进展", task.latestBreakpoint?.progress ?? "");
   });
+  omitted(source.completed.length, completed.length);
 
+  // 超出上限时优先保留下一件事与等待中的阻塞项。
+  const rank = (task: TaskSummary) =>
+    task.id === source.nextUp?.taskId ? 0 : task.status === "waiting" ? 1 : 2;
   const unfinished = [...source.unfinished]
-    .sort(
-      (a, b) =>
-        Number(b.id === source.nextUp?.taskId) -
-        Number(a.id === source.nextUp?.taskId),
-    )
+    .sort((a, b) => rank(a) - rank(b))
     .slice(0, UNFINISHED_MAX);
   lines.push("", `未完成（${source.unfinished.length} 项）：`);
   if (unfinished.length === 0) lines.push("（无）");
@@ -96,6 +99,7 @@ export function buildStandupPrompt(
     if (task.status === "waiting")
       pushField(lines, "等待原因", task.waitReason);
   });
+  omitted(source.unfinished.length, unfinished.length);
 
   return { system: STYLE_INSTRUCTIONS[style], user: lines.join("\n") };
 }
