@@ -166,7 +166,10 @@ describe("AI 接口格式适配", () => {
         ],
       }),
     ).toBe("昨天\n· A");
-    expect(parseChatResponse("openai", {})).toBe("");
+    expect(parseChatResponse("openai", { choices: [] })).toBe("");
+    expect(parseChatResponse("openai", { ok: true })).toBeNull();
+    expect(parseChatResponse("anthropic", { choices: [] })).toBeNull();
+    expect(parseChatResponse("gemini", { content: [] })).toBeNull();
   });
 
   it("reports HTTP, network and timeout failures without leaking the key", async () => {
@@ -268,6 +271,32 @@ describe("站会汇报提示词", () => {
   });
 });
 
+describe("站会汇报提示词截断", () => {
+  it("keeps next-up and waiting tasks and states how many were left out", () => {
+    const unfinished = Array.from({ length: 45 }, (_, i) =>
+      task({ id: `u${i}`, title: `事项 ${i}` }),
+    );
+    unfinished[44] = task({
+      id: "w",
+      title: "等法务回复",
+      status: "waiting",
+      waitReason: "合同审批",
+    });
+    const prompt = buildStandupPrompt(
+      {
+        dayKey: "2026-12-08",
+        completed: [],
+        unfinished,
+        nextUp: { taskId: "u43", title: "事项 43" },
+      },
+      "zhStandup",
+    );
+    expect(prompt.user).toContain("等法务回复");
+    expect(prompt.user).toContain("事项 43");
+    expect(prompt.user).toContain("（另有 5 项未列出）");
+  });
+});
+
 describe("AI 配置与 IPC 处理", () => {
   const dirs: string[] = [];
   afterEach(() => {
@@ -330,11 +359,41 @@ describe("AI 配置与 IPC 处理", () => {
     raw.close();
   });
 
+  it("drops the saved key when the endpoint moves to another host", () => {
+    const { service, raw } = openService();
+    service.handle({
+      action: "saveConfig",
+      patch: { enabled: true },
+      encryptedKey: "safe:v1:abc",
+      keyHint: "sk-a••••1234",
+    });
+    service.handle({
+      action: "saveConfig",
+      patch: { baseUrl: "https://api.deepseek.com/beta" },
+    });
+    expect(service.handle({ action: "getCredentials" })).toMatchObject({
+      credentials: { encryptedKey: "safe:v1:abc" },
+    });
+    service.handle({
+      action: "saveConfig",
+      patch: { baseUrl: "https://proxy.example/v1" },
+    });
+    expect(service.handle({ action: "getCredentials" })).toMatchObject({
+      credentials: {
+        encryptedKey: "",
+        config: { hasKey: false, keyHint: "" },
+      },
+    });
+    raw.close();
+  });
+
   it("rejects base URLs with credentials or query strings at the IPC boundary", () => {
     for (const baseUrl of [
       "ftp://example.com",
       "https://user:pass@example.com/v1",
       "https://example.com/v1?key=1",
+      "http://api.example.com/v1",
+      "http://192.168.1.5:11434/v1",
     ]) {
       expect(
         aiInputSchema.safeParse({ action: "saveConfig", baseUrl }).success,
@@ -344,6 +403,12 @@ describe("AI 配置与 IPC 处理", () => {
       aiInputSchema.safeParse({
         action: "saveConfig",
         baseUrl: "http://localhost:11434/v1",
+      }).success,
+    ).toBe(true);
+    expect(
+      aiInputSchema.safeParse({
+        action: "saveConfig",
+        baseUrl: "http://127.0.0.1:8080/v1",
       }).success,
     ).toBe(true);
   });
