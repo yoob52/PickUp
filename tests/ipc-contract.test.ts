@@ -222,6 +222,27 @@ describe("IPC 契约一致性", () => {
   it("preload identifies the desktop host", () => {
     expect(api().host).toBe("desktop");
   });
+  it("cancels update downloads only through a trusted, argument-free IPC request", async () => {
+    mocks.invoke.mockClear();
+    await api().cancelUpdateDownload();
+    const channel = "pickup:cancelUpdateDownload";
+    expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith(channel);
+    const handler = mocks.handle.mock.calls.find(
+      ([name]) => name === channel,
+    )![1];
+    const frame = { url: "pickup://app/index.html" };
+    const event = { sender: { mainFrame: frame }, senderFrame: frame };
+    mocks.fromWebContents.mockReturnValue({});
+    try {
+      expect(await handler(event, "arbitrary argument")).toMatchObject({
+        ok: false,
+        code: "VALIDATION_ERROR",
+      });
+      expect(await handler(event)).toMatchObject({ ok: true, value: null });
+    } finally {
+      mocks.fromWebContents.mockReturnValue(null);
+    }
+  });
   it("preload 暴露的每个业务方法都有 main 侧固定处理函数", () => {
     const channels = collectChannels();
     const registered = [...registeredChannels()].sort();

@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const repositoryUrl = "https://github.com/yoob52/PickUp";
 export const latestReleaseUrl = `${repositoryUrl}/releases/latest`;
+export const updateDownloadStalledMessage =
+  "下载长时间没有响应，已停止，请重试。";
 const latestReleaseApi =
   "https://api.github.com/repos/yoob52/PickUp/releases/latest";
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;

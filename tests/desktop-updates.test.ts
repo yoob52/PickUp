@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -64,6 +64,14 @@ const url = `https://github.com/yoob52/PickUp/releases/download/v1.1.0/${name}`;
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 let folder: string;
 
+function signalWhenReady() {
+  let signal!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    signal = resolve;
+  });
+  return { ready, signal };
+}
+
 beforeEach(async () => {
   vi.clearAllMocks();
   Object.defineProperty(process, "platform", { value: "win32" });
@@ -92,9 +100,87 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   Object.defineProperty(process, "platform", platform);
   vi.unstubAllGlobals();
   await rm(folder, { recursive: true, force: true });
+});
+
+it.each(["cancel", "stall"] as const)(
+  "cleans up a partial installer and allows retry after %s",
+  async (reason) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const updates = createDesktopUpdates({ quit: vi.fn() });
+    await updates.checkForUpdate();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller;
+      },
+      cancel,
+    });
+    mocks.fetch.mockResolvedValueOnce(new Response(body));
+    const started = signalWhenReady();
+    const pending = updates.applyUpdate(undefined, (progress) => {
+      if (progress.receivedBytes === 0) started.signal();
+    });
+    await started.ready;
+    expect(await updates.applyUpdate()).toMatchObject({ ok: false });
+    await vi.advanceTimersByTimeAsync(29_000);
+    stream.enqueue(installer.subarray(0, 1));
+    const [partialFolder] = await readdir(folder);
+    await vi.waitFor(
+      async () =>
+        expect(await readFile(join(folder, partialFolder, name))).toEqual(
+          installer.subarray(0, 1),
+        ),
+      { interval: 10, timeout: 250 },
+    );
+    if (reason === "cancel") {
+      expect(await updates.cancelUpdateDownload()).toMatchObject({ ok: true });
+      expect(await pending).toMatchObject({
+        ok: false,
+        code: "UPDATE_DOWNLOAD_CANCELLED",
+      });
+    } else {
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(await pending).toMatchObject({
+        ok: false,
+        message: "下载长时间没有响应，已停止，请重试。",
+      });
+    }
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(await readdir(folder)).toEqual([]);
+    expect(await updates.applyUpdate()).toMatchObject({
+      ok: true,
+      value: { action: "restart" },
+    });
+  },
+);
+
+it("stops waiting for an unresponsive installer connection", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const updates = createDesktopUpdates({ quit: vi.fn() });
+  await updates.checkForUpdate();
+  const connecting = signalWhenReady();
+  mocks.fetch.mockImplementationOnce(
+    (_url: string, { signal }: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        signal!.addEventListener("abort", () => reject(signal!.reason));
+        connecting.signal();
+      }),
+  );
+  const pending = updates.applyUpdate();
+  await connecting.ready;
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(await pending).toMatchObject({
+    ok: false,
+    message: "下载长时间没有响应，已停止，请重试。",
+  });
+  expect(await readdir(folder)).toEqual([]);
 });
 
 it("reports progress when streaming the installer, not when reusing it", async () => {

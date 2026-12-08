@@ -302,6 +302,12 @@ html[data-window="main"] #root {
   font-size: 13px;
 }
 
+.update-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .update-progress {
   display: grid;
   flex: 1 0 100%;

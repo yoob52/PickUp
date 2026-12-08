@@ -105,6 +105,12 @@ export function registerIpcHandlers(
       });
     },
   );
+  register(
+    "pickup:cancelUpdateDownload",
+    noInput,
+    false,
+    updates.cancelUpdateDownload,
+  );
   register("pickup:openRepository", noInput, false, updates.openRepository);
   register("pickup:copyLoginPayload", noInput, false, async (client) => {
     const result = await client.send<AccountReply>({

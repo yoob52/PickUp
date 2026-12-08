@@ -64,8 +64,9 @@ export function useUpdateControls() {
   const [offer, setOffer] = useState<UpdateOffer | null>(null);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null);
-  const downloading = useRef(false);
+  const downloading = useRef<{ cancelling: boolean } | null>(null);
   const busy = useRef(false);
 
   const check = useCallback(
@@ -93,7 +94,8 @@ export function useUpdateControls() {
 
   useEffect(() => {
     const unsubscribe = window.pickup.onUpdateDownloadProgress((update) => {
-      if (downloading.current) setProgress(update);
+      if (downloading.current && !downloading.current.cancelling)
+        setProgress(update);
     });
     void check(false);
     return unsubscribe;
@@ -103,7 +105,9 @@ export function useUpdateControls() {
     if (!offer || busy.current) return;
     busy.current = true;
     downloading.current =
-      offer.action === "download" || offer.action === "install";
+      offer.action === "download" || offer.action === "install"
+        ? { cancelling: false }
+        : null;
     setProgress(offer.action === "download" ? startingProgress : null);
     setApplying(true);
     try {
@@ -111,18 +115,40 @@ export function useUpdateControls() {
         offer.action === "restart"
           ? await window.pickup.applyUpdate("restart")
           : await window.pickup.applyUpdate();
-      if (!result.ok) notify(result.message, "error");
-      else if (result.value) setOffer(result.value);
+      if (!result.ok) {
+        if (result.code !== "UPDATE_DOWNLOAD_CANCELLED")
+          notify(result.message, "error");
+      } else if (result.value) setOffer(result.value);
       else if (offer.action === "install")
         notify("安装程序已打开，请按提示完成更新。");
     } catch {
       notify("无法打开更新，请稍后重试。", "error");
     } finally {
       busy.current = false;
-      downloading.current = false;
+      downloading.current = null;
       setProgress(null);
+      setCancelling(false);
       setApplying(false);
     }
+  }
+
+  async function cancelDownload() {
+    const attempt = downloading.current;
+    if (!attempt || attempt.cancelling) return;
+    attempt.cancelling = true;
+    setCancelling(true);
+    let message: string;
+    try {
+      const result = await window.pickup.cancelUpdateDownload();
+      if (result.ok) return;
+      message = result.message;
+    } catch {
+      message = "暂时无法取消下载，请重试。";
+    }
+    if (downloading.current !== attempt) return;
+    attempt.cancelling = false;
+    setCancelling(false);
+    notify(message, "error");
   }
 
   async function openRepository() {
@@ -167,22 +193,33 @@ export function useUpdateControls() {
           <strong>v{offer.version}</strong>
           {offer.action === "restart" && "，请先保存修改。"}
         </span>
-        <Button
-          kind="secondary"
-          icon={
-            offer.action === "release" ? (
-              <ExternalLink size={15} />
-            ) : (
-              <Download size={15} />
-            )
-          }
-          disabled={checking || applying}
-          onClick={() => void apply()}
-        >
-          {progress
-            ? "正在下载…"
-            : updateLabels[offer.action][applying ? 1 : 0]}
-        </Button>
+        <div className="update-notice-actions">
+          <Button
+            kind="secondary"
+            icon={
+              offer.action === "release" ? (
+                <ExternalLink size={15} />
+              ) : (
+                <Download size={15} />
+              )
+            }
+            disabled={checking || applying}
+            onClick={() => void apply()}
+          >
+            {progress
+              ? "正在下载…"
+              : updateLabels[offer.action][applying ? 1 : 0]}
+          </Button>
+          {progress && (
+            <Button
+              kind="secondary"
+              disabled={cancelling}
+              onClick={() => void cancelDownload()}
+            >
+              {cancelling ? "正在取消…" : "取消下载"}
+            </Button>
+          )}
+        </div>
         {progress && <DownloadProgress {...progress} />}
       </div>
     ),
