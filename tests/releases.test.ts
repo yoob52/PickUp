@@ -92,3 +92,25 @@ it("does not report being up to date when GitHub rejects the request", async () 
     "update-check-failed",
   );
 });
+
+it("does not offer the same version from the Windows checksum manifest", async () => {
+  release()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(
+      new Response(`${sha256}  PickUp Setup 1.10.0.exe\n`),
+    );
+  await expect(getAvailableRelease("1.10.0", "windows")).resolves.toBeNull();
+});
+
+it("rejects a Windows checksum manifest without exactly one versioned installer", async () => {
+  release()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(
+      new Response(
+        `${sha256}  PickUp Setup 1.10.0.exe\n${sha256}  PickUp Setup 1.10.1.exe\n`,
+      ),
+    );
+  await expect(getAvailableRelease("1.9.99", "windows")).rejects.toThrow(
+    "update-check-failed",
+  );
+});
