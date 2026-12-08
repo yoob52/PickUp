@@ -1,5 +1,11 @@
 # PickUp 验证记录
 
+## 2026-12-08 · 1.4.0 发版准备
+
+- 包含 [#34](https://github.com/yoob52/PickUp/pull/34) 已结束列表显示完成/取消时间、[#35](https://github.com/yoob52/PickUp/pull/35) Obsidian 每日收尾导出优化（可选固定文件、断点历史与整洁格式）、[#36](https://github.com/yoob52/PickUp/pull/36) 应用内更新下载进度、[#37](https://github.com/yoob52/PickUp/pull/37) 已结束列表按日期分隔和 [#38](https://github.com/yoob52/PickUp/pull/38) 已结束列表每页 20 条的页码分页。
+- 根包及锁文件版本为 `1.4.0`；Android 和 iOS 发布配置从根包派生版本号 `1.4.0` 和构建号 `10400`。包内冒烟的桥接方法清单 `EXPECTED_BRIDGE_METHODS` 已包含 #36 新增的 `onUpdateDownloadProgress`，与 preload 暴露的方法一致。
+- `npm run check`（19 个测试文件 / 308 项用例）与 `npm run test:integration`（Electron SQLite 集成测试）全部通过。正式安装器与跨平台打包结果以 `v1.4.0` 标签触发的 GitHub Actions 为准。
+
 ## 2026-12-08 · 已结束列表按日期分隔
 
 「已结束」按设备本地日期显示分隔线和日期标题，保留原有顺序及每条任务的完成或取消时间。渲染测试覆盖本地午夜边界、跨年标题、分页续接时不重复标题，以及未结束列表不显示日期分隔。
