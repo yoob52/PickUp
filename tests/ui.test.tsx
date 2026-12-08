@@ -742,6 +742,89 @@ it("filters task rows by status from the task list tabs", async () => {
   expect(visibleTitles()).toEqual([]);
 });
 
+it("groups ended tasks by local day without repeating a heading across pages", async () => {
+  const now = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(new Date(2026, 0, 3, 12).getTime());
+  try {
+    const finished = (id: string, title: string, endedAt: Date) =>
+      task({ id, title, status: "done", endedAt: endedAt.getTime() });
+    const firstPage = [
+      finished("today", "今天完成的任务", new Date(2026, 0, 3, 0, 5)),
+      ...Array.from({ length: 49 }, (_, index) =>
+        finished(
+          `yesterday-${index}`,
+          `昨天的任务 ${index + 1}`,
+          new Date(2026, 0, 2, 23, 59 - index),
+        ),
+      ),
+    ];
+    const secondPage = [
+      finished("more", "昨天剩下的任务", new Date(2026, 0, 2, 10)),
+      finished("earlier", "元旦完成的任务", new Date(2026, 0, 1, 18)),
+      finished("last-year", "去年完成的任务", new Date(2025, 11, 31, 18)),
+    ];
+    const listTasks = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({
+          items: firstPage,
+          total: 53,
+          offset: 0,
+          limit: 50,
+          hasMore: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        ok({
+          items: secondPage,
+          total: 53,
+          offset: 50,
+          limit: 50,
+          hasMore: false,
+        }),
+      );
+    window.pickup = createApi({
+      getWorkspaceSnapshot: vi
+        .fn()
+        .mockResolvedValue(ok(emptyWorkspaceSnapshot())),
+      listTasks,
+    });
+    render(<App />);
+    const board = within(
+      await screen.findByRole("region", { name: "任务与恢复" }),
+    );
+    expect(board.queryByRole("heading", { level: 4 })).not.toBeInTheDocument();
+
+    fireEvent.click(board.getByRole("tab", { name: "已结束" }));
+    const more = await board.findByRole("button", { name: /加载更多/ });
+    const headings = () =>
+      board
+        .getAllByRole("heading", { level: 4 })
+        .map((node) => node.textContent);
+    expect(headings()).toEqual(["今天 · 1月3日", "昨天 · 1月2日"]);
+
+    fireEvent.click(more);
+    const continued = await board.findByText("昨天剩下的任务");
+    expect(headings()).toEqual([
+      "今天 · 1月3日",
+      "昨天 · 1月2日",
+      "1月1日 周四",
+      "2025年12月31日 周三",
+    ]);
+    expect(continued.closest("article")?.previousElementSibling).toBe(
+      board.getByText("昨天的任务 49").closest("article"),
+    );
+    expect(listTasks).toHaveBeenLastCalledWith({
+      statuses: ["done", "cancelled"],
+      offset: 50,
+      limit: 50,
+    });
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it("retains input on failed save and reuses command ID on retry", async () => {
   const createTask = vi.fn().mockResolvedValue({
     ok: false,

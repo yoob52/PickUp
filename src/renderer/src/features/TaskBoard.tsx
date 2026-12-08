@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDownUp, ArrowUpRight, Play } from "lucide-react";
 import type { Page, TaskSummary } from "../../../shared/contracts";
 import type { TaskStatus } from "../../../shared/task";
@@ -8,7 +8,7 @@ import {
   getEtaUrgency,
   isUrgentTask,
 } from "../../../shared/task";
-import { formatDateTime, nextStepText } from "../lib/format";
+import { formatDateTime, formatDay, nextStepText } from "../lib/format";
 import { EtaBadge, PriorityBadge, useNowTick } from "../ui/PriorityEtaBadges";
 import {
   EmptyState,
@@ -193,15 +193,32 @@ export function TaskBoard({
                 : "这里暂时没有记录。先记下一件新事。"}
           </EmptyState>
         ) : (
-          items.map((task) => (
-            <TaskRow
-              key={task.id}
-              task={task}
-              now={now}
-              onOpen={() => onOpen(task)}
-              onStart={() => onStart(task)}
-            />
-          ))
+          items.map((task, index) => {
+            const day =
+              filter === "ended" && task.endedAt !== null
+                ? new Date(task.endedAt)
+                : null;
+            const previous = items[index - 1]?.endedAt;
+            const startsDay =
+              day &&
+              (previous == null ||
+                day.toDateString() !== new Date(previous).toDateString());
+            return (
+              <Fragment key={task.id}>
+                {startsDay ? (
+                  <h4 className="task-day-heading">
+                    {formatEndedDay(day, now)}
+                  </h4>
+                ) : null}
+                <TaskRow
+                  task={task}
+                  now={now}
+                  onOpen={() => onOpen(task)}
+                  onStart={() => onStart(task)}
+                />
+              </Fragment>
+            );
+          })
         )}
       </div>
       {filter === "ended" && ended?.hasMore ? (
@@ -211,6 +228,20 @@ export function TaskBoard({
       ) : null}
     </article>
   );
+}
+
+function formatEndedDay(day: Date, now: number): string {
+  const today = new Date(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const year = day.getFullYear();
+  const monthDay = formatDay(day.getTime());
+  const dateLabel =
+    year === today.getFullYear() ? monthDay : `${year}年${monthDay}`;
+  if (day.toDateString() === today.toDateString()) return `今天 · ${dateLabel}`;
+  if (day.toDateString() === yesterday.toDateString())
+    return `昨天 · ${dateLabel}`;
+  return `${dateLabel} ${day.toLocaleDateString("zh-CN", { weekday: "short" })}`;
 }
 
 function TaskRow({
