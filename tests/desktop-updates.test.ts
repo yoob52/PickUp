@@ -10,6 +10,7 @@ import type { StoreClient } from "../src/main/worker-client";
 
 const mocks = vi.hoisted(() => ({
   closeStore: vi.fn(),
+  fetch: vi.fn(),
   getPath: vi.fn(),
   quit: vi.fn(),
   spawn: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("electron", () => ({
     once: vi.fn(),
     quit: mocks.quit,
   },
+  net: { fetch: mocks.fetch },
   shell: {},
   nativeImage: { createFromPath: vi.fn() },
   ipcMain: { on: mocks.on, removeListener: vi.fn() },
@@ -67,27 +69,25 @@ beforeEach(async () => {
   Object.defineProperty(process, "platform", { value: "win32" });
   folder = await mkdtemp(join(tmpdir(), "pickup-update-test-"));
   mocks.getPath.mockReturnValue(folder);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string) =>
-      input === url
-        ? new Response(installer, {
-            headers: { "Content-Length": String(installer.length) },
-          })
-        : Response.json({
-            tag_name: "v1.1.0",
-            draft: false,
-            prerelease: false,
-            assets: [
-              {
-                name,
-                state: "uploaded",
-                browser_download_url: url,
-                digest: `sha256:${createHash("sha256").update(installer).digest("hex")}`,
-              },
-            ],
-          }),
-    ),
+  vi.stubGlobal("fetch", vi.fn());
+  mocks.fetch.mockImplementation(async (input: string) =>
+    input === url
+      ? new Response(installer, {
+          headers: { "Content-Length": String(installer.length) },
+        })
+      : Response.json({
+          tag_name: "v1.1.0",
+          draft: false,
+          prerelease: false,
+          assets: [
+            {
+              name,
+              state: "uploaded",
+              browser_download_url: url,
+              digest: `sha256:${createHash("sha256").update(installer).digest("hex")}`,
+            },
+          ],
+        }),
   );
 });
 
