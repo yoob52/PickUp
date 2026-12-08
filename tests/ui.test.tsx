@@ -127,6 +127,7 @@ function createApi(overrides: Partial<PickupAPI> = {}): PickupAPI {
         ),
       ),
     clearDraft: unused,
+    clearLocalData: unused,
     getPreferences: unused,
     updatePreference: unused,
     showMain: vi
@@ -563,20 +564,27 @@ it("AI settings fetch the model list into a dropdown and still allow manual entr
 });
 
 it("does not render pairing or sync controls for mobile settings", async () => {
+  const clearLocalData = vi.fn().mockResolvedValue({
+    ok: false,
+    code: "STORAGE_ERROR",
+    message: "清空失败，请重试。",
+    retryable: true,
+  });
   window.pickup = createApi({
     host: "mobile",
-    getPreferences: vi.fn().mockResolvedValue({
-      ok: false,
-      code: "DB_UNAVAILABLE",
-      message: "未载入",
-      retryable: true,
-    }),
+    clearLocalData,
   });
   render(<SettingsDialog onClose={() => {}} onNotice={() => {}} />);
   expect(
     screen.queryByRole("heading", { name: "同步" }),
   ).not.toBeInTheDocument();
-  await screen.findByText("未载入");
+  fireEvent.click(screen.getByRole("button", { name: "清空历史数据和配置" }));
+  expect(clearLocalData).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "确认清空" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "清空失败，请重试。",
+  );
+  expect(clearLocalData).toHaveBeenCalledOnce();
 });
 
 it("mobile pairing keeps failed paste input, provides scanner fallback and shows stopped authentication", async () => {
@@ -651,9 +659,7 @@ it.each(["desktop", "mobile"] as const)(
     expect(screen.queryByRole("group", { name: "窗口控制" }) !== null).toBe(
       host === "desktop",
     );
-    expect(screen.queryByRole("button", { name: "打开设置" }) !== null).toBe(
-      host === "desktop",
-    );
+    expect(screen.getByRole("button", { name: "打开设置" })).toBeVisible();
     expect(document.querySelector(".topbar") !== null).toBe(host === "desktop");
     expect(document.querySelector(".sidebar") !== null).toBe(
       host === "desktop",

@@ -160,6 +160,14 @@ export function openStore(
       sqliteVersion,
       schemaVersion: SCHEMA_VERSION,
       backupPath,
+      clearUpgradeBackups: () => {
+        const directory = join(dirname(dbPath), BACKUP_DIRECTORY);
+        if (!existsSync(directory)) return;
+        for (const name of readdirSync(directory)) {
+          if (name.startsWith(BACKUP_PREFIX) && name.endsWith(".sqlite"))
+            rmSync(join(directory, name), { force: true });
+        }
+      },
       createSyncClient: (notify: () => void) => new SyncClient(db, notify),
       close: () => db.close(),
     };

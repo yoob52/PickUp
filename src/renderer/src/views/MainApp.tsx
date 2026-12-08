@@ -504,7 +504,7 @@ export function MainApp() {
           onNotice={notify}
         />
       ) : null}
-      {overlay?.type === "settings" && window.pickup.host === "desktop" ? (
+      {overlay?.type === "settings" ? (
         <SettingsDialog
           onClose={() => setOverlay(null)}
           onNotice={notify}

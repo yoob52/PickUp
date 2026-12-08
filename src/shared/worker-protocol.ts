@@ -78,6 +78,7 @@ export type WorkerRequest =
   | { kind: "clearDraft"; input: ClearDraftInput }
   | { kind: "getPreferences" }
   | { kind: "updatePreference"; input: UpdatePreferenceInput }
+  | { kind: "clearLocalData" }
   | { kind: "close" };
 
 export type WorkerReplyValue =

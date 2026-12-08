@@ -23,6 +23,7 @@ const EXPECTED_BRIDGE_METHODS = [
   "cancelTask",
   "checkForUpdate",
   "clearDraft",
+  "clearLocalData",
   "completeTask",
   "controlMainWindow",
   "copyLoginPayload",

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, Trash2 } from "lucide-react";
 import type { DesktopState, PreferenceState } from "../../../shared/contracts";
 import { Button } from "../ui/primitives";
 import { Modal } from "../ui/Modal";
@@ -15,11 +15,111 @@ type Props = {
   onIntegrationsChange?: (next: IntegrationsEnabledState) => void;
 };
 
-export function SettingsDialog({
+export function SettingsDialog(props: Props) {
+  const [confirming, setConfirming] = useState(false);
+
+  if (confirming)
+    return <ClearLocalDataDialog onCancel={() => setConfirming(false)} />;
+
+  const clearAction = (
+    <div className="toggle-row clear-local-data-row">
+      <div>
+        <strong>本机数据</strong>
+        <span>移除本机历史记录和设置，不影响同步服务器。</span>
+      </div>
+      <Button
+        kind="danger"
+        icon={<Trash2 size={15} />}
+        onClick={() => setConfirming(true)}
+      >
+        清空历史数据和配置
+      </Button>
+    </div>
+  );
+
+  if (window.pickup.host === "mobile")
+    return (
+      <Modal eyebrow="设置" title="本机设置" onClose={props.onClose}>
+        {clearAction}
+        <div className="modal-actions">
+          <Button kind="ghost" onClick={props.onClose}>
+            完成
+          </Button>
+        </div>
+      </Modal>
+    );
+
+  return <DesktopSettingsDialog {...props} clearAction={clearAction} />;
+}
+
+function ClearLocalDataDialog({ onCancel }: { onCancel: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function clear() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await window.pickup.clearLocalData();
+      if (result.ok) {
+        if (window.pickup.host === "mobile") window.location.reload();
+        return;
+      }
+      setError(
+        result.code === "OUTCOME_UNKNOWN"
+          ? "暂时无法确认是否已清空，请重新打开应用后检查。"
+          : result.message,
+      );
+    } catch {
+      setError("暂时无法确认是否已清空，请重新打开应用后检查。");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Modal
+      eyebrow="设置 / 本机数据"
+      title="清空历史数据和配置"
+      onClose={() => {
+        if (busy) return false;
+        onCancel();
+      }}
+    >
+      <p className="helper">
+        将删除此设备上的所有任务、历史记录和草稿，恢复默认设置，并断开此设备的同步连接。
+      </p>
+      <p className="helper">
+        同步服务器和其他设备上的数据不会被删除。尚未同步的本机数据将无法恢复。
+      </p>
+      {error ? (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="modal-actions">
+        <Button kind="ghost" onClick={onCancel} disabled={busy}>
+          取消
+        </Button>
+        <Button
+          kind="danger"
+          icon={<Trash2 size={15} />}
+          disabled={busy}
+          onClick={() => void clear()}
+        >
+          {busy ? "正在清空…" : "确认清空"}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function DesktopSettingsDialog({
   onClose,
   onNotice,
   onIntegrationsChange,
-}: Props) {
+  clearAction,
+}: Props & { clearAction: ReactNode }) {
   const [state, setState] = useState<PreferenceState | null>(null);
   const [desktop, setDesktop] = useState<DesktopState | null>(null);
   const [error, setError] = useState("");
@@ -182,13 +282,12 @@ export function SettingsDialog({
           }}
         />
       </div>
-      {window.pickup.host === "desktop" ? <SyncSettings /> : null}
-      {window.pickup.host === "desktop" ? (
-        <IntegrationsSettings
-          onNotice={onNotice}
-          onEnabledChange={onIntegrationsChange}
-        />
-      ) : null}
+      <SyncSettings />
+      <IntegrationsSettings
+        onNotice={onNotice}
+        onEnabledChange={onIntegrationsChange}
+      />
+      {clearAction}
       <div className="modal-actions">
         <Button icon={<Check size={15} />} onClick={onClose}>
           完成

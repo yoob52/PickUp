@@ -93,6 +93,8 @@ beforeAll(() => {
         revision: 0,
       }),
       quit: () => windowOk("quit"),
+      clearLocalData: () =>
+        send({ kind: "clearLocalData" }, { timeoutMs: 120_000 }),
       getDesktopState: async () => ({
         ok: true,
         revision: 0,
@@ -111,6 +113,36 @@ beforeAll(() => {
 });
 
 describe("IPC 契约一致性", () => {
+  it("clears local data only from the main renderer with no input", async () => {
+    const handler = mocks.handle.mock.calls.find(
+      ([channel]) => channel === "pickup:clearLocalData",
+    )![1];
+    const frame = { url: "pickup://app/index.html?window=capture" };
+    const event = { sender: { mainFrame: frame }, senderFrame: frame };
+    mocks.fromWebContents.mockReturnValue({});
+    mocks.send.mockClear();
+    try {
+      expect(await handler(event)).toMatchObject({
+        ok: false,
+        code: "VALIDATION_ERROR",
+      });
+      frame.url = "pickup://app/index.html";
+      expect(await handler(event, "unexpected")).toMatchObject({
+        ok: false,
+        code: "VALIDATION_ERROR",
+      });
+      expect(mocks.send).not.toHaveBeenCalled();
+      const result = { ok: true, value: null, revision: 1 };
+      mocks.send.mockResolvedValueOnce(result);
+      expect(await handler(event)).toEqual(result);
+      expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
+        { kind: "clearLocalData" },
+        { timeoutMs: 120_000 },
+      );
+    } finally {
+      mocks.fromWebContents.mockReturnValue(null);
+    }
+  });
   it("copies only the worker's active login request and reports missing requests and clipboard failures", async () => {
     const handler = mocks.handle.mock.calls.find(
       ([channel]) => channel === "pickup:copyLoginPayload",

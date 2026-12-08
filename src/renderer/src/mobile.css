@@ -32,6 +32,11 @@ html[data-host="mobile"] body {
   height: 44px;
 }
 
+[data-host="mobile"] .clear-local-data-row {
+  align-items: flex-start;
+  flex-direction: column;
+}
+
 [data-host="mobile"] .update-notice {
   padding-inline: max(16px, env(safe-area-inset-left))
     max(16px, env(safe-area-inset-right));

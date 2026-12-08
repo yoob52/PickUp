@@ -85,6 +85,10 @@ async function start(): Promise<void> {
         case "disableSync":
           value = await sync.disable();
           break;
+        case "clearLocalData":
+          await sync.clearLocalData(store.clearUpgradeBackups);
+          value = null;
+          break;
         case "enableSync":
         case "getPairingPayload":
           throw DomainError.validation("手机只能通过桌面配对码加入同步。");

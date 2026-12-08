@@ -55,11 +55,11 @@ test("phone capture, detail/back, pause and complete stay in-app without desktop
     page.getByRole("heading", { name: "现在准备做什么？" }),
   ).toBeVisible();
   await expect(page.getByRole("group", { name: "窗口控制" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "打开设置" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "打开设置" })).toBeVisible();
   await expect(
     page.locator(".topbar, .sidebar, .window-controls, .side-nav"),
   ).toHaveCount(0);
-  await expect(page.locator(".mobile-header button")).toHaveCount(3);
+  await expect(page.locator(".mobile-header button")).toHaveCount(4);
   await expect(page.getByRole("button", { name: /检查更新/ })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "打开 GitHub 仓库" }),
@@ -105,6 +105,7 @@ test("phone capture, detail/back, pause and complete stay in-app without desktop
     await page.setViewportSize({ width, height: 851 });
     await noOverflow(page);
   }
+
   await noOverflow(page);
   await page.getByRole("button", { name: "查看当前任务详情" }).tap();
   await expect(page.getByRole("dialog", { name: title })).toBeVisible();
@@ -170,6 +171,47 @@ test("phone capture, detail/back, pause and complete stay in-app without desktop
   await noOverflow(page);
   expect(errors).toEqual([]);
   await expect(page.getByText(/当前浏览器不支持桌面/)).toHaveCount(0);
+});
+
+test("mobile settings clears persistent local tasks after confirmation", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const title = "手机上的清空测试";
+  const result = await page.evaluate(
+    (title) =>
+      window.pickup.createTask({
+        commandId: crypto.randomUUID(),
+        title,
+        note: "",
+      }),
+    title,
+  );
+  expect(result.ok).toBe(true);
+  await page.reload();
+  await expect(page.getByTitle(title, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "打开设置" }).tap();
+  await expect(page.getByRole("dialog", { name: "本机设置" })).toBeVisible();
+  await noOverflow(page);
+  await page.getByRole("button", { name: "清空历史数据和配置" }).tap();
+  await expect(
+    page.getByRole("dialog", { name: "清空历史数据和配置" }),
+  ).toBeVisible();
+  await noOverflow(page);
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.getByRole("button", { name: "确认清空" }).tap(),
+  ]);
+  await expect(
+    page.getByRole("heading", { name: "现在准备做什么？" }),
+  ).toBeVisible();
+  await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+  expect(
+    await page.evaluate(() => window.pickup.getWorkspaceSnapshot()),
+  ).toMatchObject({
+    ok: true,
+    value: { unfinished: [] },
+  });
 });
 
 test("phone capture keeps failed input", async ({ page }) => {

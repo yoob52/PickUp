@@ -58,6 +58,9 @@ export function AppShell({
               <IconButton label="打开同步" onClick={onSync}>
                 <Cloud size={20} />
               </IconButton>
+              <IconButton label="打开设置" onClick={onSettings}>
+                <SlidersHorizontal size={20} />
+              </IconButton>
             </div>
           </header>
           {updates.notice}

@@ -604,6 +604,7 @@ export type PickupAPI = {
   getDraft(): Promise<Result<Draft>>;
   saveDraft(input: SaveDraftInput): Promise<Result<SaveDraftValue>>;
   clearDraft(input: ClearDraftInput): Promise<Result<ClearDraftValue>>;
+  clearLocalData(): Promise<Result<null>>;
   getPreferences(): Promise<Result<PreferenceState>>;
   updatePreference(
     input: UpdatePreferenceInput,
