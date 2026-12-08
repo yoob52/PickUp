@@ -84,6 +84,24 @@ async function getWindowsReleaseFromChecksums(
   };
 }
 
+async function isGitHubRateLimited(response: Response): Promise<boolean> {
+  if (response.status === 429) return true;
+  if (response.status !== 403) return false;
+  if (
+    response.headers.get("x-ratelimit-remaining") === "0" ||
+    response.headers.has("retry-after")
+  )
+    return true;
+  try {
+    const body: unknown = await response.json();
+    const error = z.object({ message: z.string() }).safeParse(body);
+    return error.success && /\brate limit\b/i.test(error.data.message);
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
 export async function getAvailableRelease(
   current: string,
   platform: "windows" | "android" | "browser",
@@ -94,12 +112,7 @@ export async function getAvailableRelease(
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) {
-    const rateLimited =
-      response.status === 429 ||
-      (response.status === 403 &&
-        (response.headers.get("x-ratelimit-remaining") === "0" ||
-          response.headers.has("retry-after")));
-    if (platform === "windows" && rateLimited)
+    if (platform === "windows" && (await isGitHubRateLimited(response)))
       return getWindowsReleaseFromChecksums(current, fetchRelease);
     throw new Error("update-check-failed");
   }

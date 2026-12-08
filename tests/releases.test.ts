@@ -93,6 +93,41 @@ it("does not report being up to date when GitHub rejects the request", async () 
   );
 });
 
+it("uses the Windows checksum manifest when GitHub reports a secondary rate limit only in JSON", async () => {
+  release()
+    .mockResolvedValueOnce(
+      Response.json(
+        { message: "You have exceeded a secondary rate limit." },
+        { status: 403, headers: { "x-ratelimit-remaining": "42" } },
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(`${sha256}  PickUp Setup 1.10.0.exe\n`),
+    );
+  await expect(getAvailableRelease("1.9.99", "windows")).resolves.toMatchObject(
+    {
+      offer: { version: "1.10.0", action: "install" },
+      installer: { url: asset(exe).browser_download_url, sha256 },
+    },
+  );
+});
+
+it("does not use the Windows checksum manifest for an unrelated JSON 403", async () => {
+  const fetch = release().mockResolvedValueOnce(
+    Response.json(
+      {
+        message: "Forbidden",
+        documentation_url: "https://example.com/rate limit",
+      },
+      { status: 403, headers: { "x-ratelimit-remaining": "42" } },
+    ),
+  );
+  await expect(getAvailableRelease("1.9.99", "windows")).rejects.toThrow(
+    "update-check-failed",
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("does not offer the same version from the Windows checksum manifest", async () => {
   release()
     .mockResolvedValueOnce(new Response(null, { status: 429 }))
