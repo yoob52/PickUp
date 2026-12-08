@@ -11,6 +11,7 @@ function subscribe(channel: string, listener: (...args: unknown[]) => void) {
 const api: PickupAPI = {
   checkForUpdate: () => ipcRenderer.invoke("pickup:checkForUpdate"),
   applyUpdate: (intent) => ipcRenderer.invoke("pickup:applyUpdate", intent),
+  cancelUpdateDownload: () => ipcRenderer.invoke("pickup:cancelUpdateDownload"),
   onUpdateDownloadProgress(listener) {
     return subscribe("pickup:update-download-progress", (progress) =>
       listener(progress as UpdateDownloadProgress),

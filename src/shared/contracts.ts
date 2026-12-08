@@ -29,6 +29,7 @@ export const appErrorCodeSchema = z.enum([
   "DB_UNAVAILABLE",
   "SHORTCUT_CONFLICT",
   "SYSTEM_SETTING_ERROR",
+  "UPDATE_DOWNLOAD_CANCELLED",
   "OUTCOME_UNKNOWN",
 ]);
 export type AppErrorCode = z.infer<typeof appErrorCodeSchema>;
@@ -560,6 +561,7 @@ export type UpdateDownloadProgress = {
 export type PickupAPI = {
   checkForUpdate(): Promise<Result<UpdateOffer | null>>;
   applyUpdate(intent?: "restart"): Promise<Result<UpdateOffer | null>>;
+  cancelUpdateDownload(): Promise<Result<null>>;
   onUpdateDownloadProgress(
     listener: (progress: UpdateDownloadProgress) => void,
   ): () => void;

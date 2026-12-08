@@ -21,6 +21,7 @@ const EXPECTED_BRIDGE_METHODS = [
   "ai",
   "applyUpdate",
   "cancelTask",
+  "cancelUpdateDownload",
   "checkForUpdate",
   "clearDraft",
   "completeTask",

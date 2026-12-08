@@ -5,6 +5,7 @@ import {
 } from "@capacitor/core";
 import { version } from "../../package.json";
 import type {
+  AppError,
   PickupAPI,
   Result,
   UpdateDownloadProgress,
@@ -13,11 +14,13 @@ import {
   getAvailableRelease,
   latestReleaseUrl,
   repositoryUrl,
+  updateDownloadStalledMessage,
   type AvailableRelease,
 } from "../shared/releases";
 
 const androidUpdater = registerPlugin<{
   install(options: { version: string; sha256: string }): Promise<void>;
+  cancelDownload(): Promise<void>;
   addListener(
     eventName: "downloadProgress",
     listener: (progress: UpdateDownloadProgress) => void,
@@ -28,8 +31,11 @@ function result<T>(value: T): Result<T> {
   return { ok: true, value, revision: 0 };
 }
 
-function failure(message: string): Result<never> {
-  return { ok: false, code: "SYSTEM_SETTING_ERROR", message, retryable: true };
+function failure(
+  message: string,
+  code: AppError["code"] = "SYSTEM_SETTING_ERROR",
+): AppError {
+  return { ok: false, code, message, retryable: true };
 }
 
 function openExternal(url: string) {
@@ -41,6 +47,7 @@ export function createMobileUpdates(): Pick<
   PickupAPI,
   | "checkForUpdate"
   | "applyUpdate"
+  | "cancelUpdateDownload"
   | "onUpdateDownloadProgress"
   | "openRepository"
 > {
@@ -88,11 +95,25 @@ export function createMobileUpdates(): Pick<
         }
         return result(null);
       } catch (error) {
-        return failure(
-          (error as { code?: string } | null)?.code === "INSTALL_PERMISSION"
-            ? "请在系统设置中允许 PickUp 安装应用，再试一次。"
-            : "无法下载或打开更新，请检查网络后重试。",
-        );
+        switch ((error as { code?: string } | null)?.code) {
+          case "UPDATE_DOWNLOAD_CANCELLED":
+            return failure("下载已取消。", "UPDATE_DOWNLOAD_CANCELLED");
+          case "UPDATE_DOWNLOAD_STALLED":
+            return failure(updateDownloadStalledMessage);
+          case "INSTALL_PERMISSION":
+            return failure("请在系统设置中允许 PickUp 安装应用，再试一次。");
+          default:
+            return failure("无法下载或打开更新，请检查网络后重试。");
+        }
+      }
+    },
+    async cancelUpdateDownload() {
+      try {
+        if (Capacitor.getPlatform() === "android")
+          await androidUpdater.cancelDownload();
+        return result(null);
+      } catch {
+        return failure("暂时无法取消下载，请重试。");
       }
     },
     async openRepository() {

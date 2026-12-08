@@ -75,6 +75,7 @@ function createApi(overrides: Partial<PickupAPI> = {}): PickupAPI {
   return {
     checkForUpdate: vi.fn().mockResolvedValue(ok(null)),
     applyUpdate: unused,
+    cancelUpdateDownload: unused,
     onUpdateDownloadProgress: () => () => {},
     openRepository: unused,
     account: unused,
@@ -388,6 +389,68 @@ it.each([
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   },
 );
+
+it("lets users cancel a stalled download and retry after a timeout", async () => {
+  let finish!: (result: Result<null>) => void;
+  const applyUpdate = vi.fn().mockImplementation(
+    () =>
+      new Promise<Result<null>>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const cancelUpdateDownload = vi.fn().mockResolvedValue(ok(null));
+  window.pickup = createApi({
+    checkForUpdate: async () => ok({ version: "1.10.0", action: "download" }),
+    applyUpdate,
+    cancelUpdateDownload,
+  });
+  render(
+    <ToastProvider>
+      <AppShell
+        connection="本地"
+        onCapture={() => {}}
+        onReview={() => {}}
+        onSettings={() => {}}
+        onSync={() => {}}
+      >
+        工作台
+      </AppShell>
+    </ToastProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "下载更新" }));
+  fireEvent.click(screen.getByRole("button", { name: "取消下载" }));
+  expect(cancelUpdateDownload).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "正在取消…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "正在下载…" })).toBeDisabled();
+  await act(async () =>
+    finish({
+      ok: false,
+      code: "UPDATE_DOWNLOAD_CANCELLED",
+      message: "下载已取消。",
+      retryable: true,
+    }),
+  );
+  expect(screen.queryByText("下载已取消。")).not.toBeInTheDocument();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "取消下载" }),
+  ).not.toBeInTheDocument();
+  const retry = screen.getByRole("button", { name: "下载更新" });
+  expect(retry).toBeEnabled();
+  fireEvent.click(retry);
+  expect(applyUpdate).toHaveBeenCalledTimes(2);
+  const timeoutMessage = "下载长时间没有响应，已停止，请重试。";
+  await act(async () =>
+    finish({
+      ok: false,
+      code: "SYSTEM_SETTING_ERROR",
+      message: timeoutMessage,
+      retryable: true,
+    }),
+  );
+  expect(screen.getByText(timeoutMessage)).toBeVisible();
+  expect(screen.getByRole("button", { name: "下载更新" })).toBeEnabled();
+});
 
 function renderCapture() {
   return render(

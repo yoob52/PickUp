@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,6 +28,32 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "PickupUpdater")
 public class PickupUpdater extends Plugin {
     private final AtomicBoolean installing = new AtomicBoolean();
+    private final Object downloadLock = new Object();
+    private Download activeDownload;
+
+    private static class Download {
+        volatile boolean cancelled;
+        HttpsURLConnection connection;
+
+        void throwIfCancelled() throws IOException {
+            if (cancelled) throw new IOException("Download cancelled");
+        }
+    }
+
+    @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        HttpsURLConnection connection = null;
+        synchronized (downloadLock) {
+            if (activeDownload != null && !activeDownload.cancelled) {
+                activeDownload.cancelled = true;
+                connection = activeDownload.connection;
+            }
+        }
+        if (connection != null) {
+            new Thread(connection::disconnect, "pickup-update-cancel").start();
+        }
+        call.resolve();
+    }
 
     @PluginMethod
     public void install(PluginCall call) {
@@ -73,27 +100,59 @@ public class PickupUpdater extends Plugin {
     }
 
     private void download(PluginCall call) {
+        Download attempt = new Download();
+        synchronized (downloadLock) {
+            activeDownload = attempt;
+        }
         new Thread(() -> {
             File apk = new File(getContext().getCacheDir(), "pickup-update.apk");
             try {
-                downloadVerifiedApk(call.getString("version"), call.getString("sha256"), apk);
-                getActivity().runOnUiThread(() -> openInstaller(call, apk));
+                reportProgress(0, -1, 0);
+                downloadVerifiedApk(call.getString("version"), call.getString("sha256"), apk, attempt);
+                getActivity().runOnUiThread(() -> {
+                    synchronized (downloadLock) {
+                        activeDownload = null;
+                    }
+                    if (attempt.cancelled) {
+                        failDownload(call, apk, attempt, null);
+                    } else {
+                        openInstaller(call, apk);
+                    }
+                });
             } catch (Exception error) {
-                apk.delete();
-                installing.set(false);
-                call.reject("Could not download update");
+                failDownload(call, apk, attempt, error);
             }
         }, "pickup-update").start();
     }
 
-    private void downloadVerifiedApk(String version, String sha256, File apk) throws Exception {
+    private void failDownload(PluginCall call, File apk, Download attempt, Exception error) {
+        synchronized (downloadLock) {
+            activeDownload = null;
+        }
+        apk.delete();
+        installing.set(false);
+        if (attempt.cancelled) {
+            call.reject("Download cancelled", "UPDATE_DOWNLOAD_CANCELLED");
+        } else if (error instanceof SocketTimeoutException) {
+            call.reject("Download timed out", "UPDATE_DOWNLOAD_STALLED");
+        } else {
+            call.reject("Could not download update");
+        }
+    }
+
+    private void downloadVerifiedApk(String version, String sha256, File apk, Download attempt) throws Exception {
         URL url = new URL("https://github.com/yoob52/PickUp/releases/download/v"
             + version + "/app-release.apk");
         HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
         connection.setConnectTimeout(15000);
-        connection.setReadTimeout(15000);
+        connection.setReadTimeout(30000);
         try {
+            synchronized (downloadLock) {
+                attempt.throwIfCancelled();
+                attempt.connection = connection;
+            }
             if (connection.getResponseCode() != 200) throw new IOException("Download failed");
+            attempt.throwIfCancelled();
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long total = connection.getContentLengthLong();
             long started = SystemClock.elapsedRealtime();
@@ -102,10 +161,11 @@ public class PickupUpdater extends Plugin {
             long reportedSize = 0;
             long size = 0;
             try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
-                reportProgress(0, total, 0);
+                if (total > 0) reportProgress(0, total, 0);
                 byte[] buffer = new byte[65536];
                 int length;
                 while ((length = input.read(buffer)) != -1) {
+                    attempt.throwIfCancelled();
                     size += length;
                     long now = SystemClock.elapsedRealtime();
                     if (size > 256L * 1024 * 1024 || now > deadline) {
@@ -120,6 +180,7 @@ public class PickupUpdater extends Plugin {
                     }
                 }
             }
+            attempt.throwIfCancelled();
             if (reportedSize != size) reportProgress(size, total, SystemClock.elapsedRealtime() - started);
             byte[] expected = new byte[32];
             for (int i = 0; i < expected.length; i++) {
@@ -130,6 +191,9 @@ public class PickupUpdater extends Plugin {
             if (archive == null || !getContext().getPackageName().equals(archive.packageName)
                 || !version.equals(archive.versionName)) throw new IOException("Unexpected APK");
         } finally {
+            synchronized (downloadLock) {
+                attempt.connection = null;
+            }
             connection.disconnect();
         }
     }

@@ -5,28 +5,47 @@ import { once } from "node:events";
 import { createWriteStream, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { Transform } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream } from "node:stream/web";
 import {
   getAvailableRelease,
   latestReleaseUrl,
   repositoryUrl,
+  updateDownloadStalledMessage,
   type AvailableRelease,
   type UpdateOffer,
 } from "../shared/releases";
-import type { Result, UpdateDownloadProgress } from "../shared/contracts";
+import type {
+  AppError,
+  Result,
+  UpdateDownloadProgress,
+} from "../shared/contracts";
 import type { DesktopHost } from "./desktop";
 
-function updateError(message: string): Result<never> {
-  return { ok: false, code: "SYSTEM_SETTING_ERROR", message, retryable: true };
+const connectTimeoutMs = 15_000;
+const idleTimeoutMs = 30_000;
+const downloadCancelled = Symbol("update-download-cancelled");
+const downloadStalled = Symbol("update-download-stalled");
+
+function updateError(
+  message: string,
+  code: AppError["code"] = "SYSTEM_SETTING_ERROR",
+): AppError {
+  return { ok: false, code, message, retryable: true };
 }
 
 export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
   let available: AvailableRelease | null = null;
   let staged: { path: string; offer: UpdateOffer } | undefined;
   let applying = false;
+  let download: AbortController | undefined;
 
   return {
+    async cancelUpdateDownload(): Promise<Result<null>> {
+      download?.abort(downloadCancelled);
+      return { ok: true, value: null, revision: 0 };
+    },
     async checkForUpdate(): Promise<Result<UpdateOffer | null>> {
       if (staged) return { ok: true, value: staged.offer, revision: 0 };
       try {
@@ -55,6 +74,7 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
       if (applying) return updateError("正在处理更新，请稍候。");
       applying = true;
       let folder: string | undefined;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         if (intent === "restart") {
           if (!staged) return updateError("请先下载更新。");
@@ -74,13 +94,23 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
         if (!version || !installer) {
           await shell.openExternal(available?.page ?? latestReleaseUrl);
         } else {
+          const controller = new AbortController();
+          download = controller;
+          const signal = AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(300_000),
+          ]);
+          const stopStalledDownload = () => controller.abort(downloadStalled);
+          timeout = setTimeout(stopStalledDownload, connectTimeoutMs);
           folder = await mkdtemp(join(app.getPath("temp"), "pickup-update-"));
           const path = join(folder, basename(new URL(installer.url).pathname));
-          const response = await net.fetch(installer.url, {
-            signal: AbortSignal.timeout(300000),
-          });
+          signal.throwIfAborted();
+          const response = await net.fetch(installer.url, { signal });
           if (!response.ok || !response.body)
             throw new Error("update-download-failed");
+          clearTimeout(timeout);
+          const idleTimeout = setTimeout(stopStalledDownload, idleTimeoutMs);
+          timeout = idleTimeout;
           const length = Number(response.headers.get("content-length"));
           const encoding = response.headers.get("content-encoding");
           const totalBytes =
@@ -110,6 +140,7 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
           const hash = createHash("sha256");
           const verify = new Transform({
             transform(chunk: Buffer, _encoding, done) {
+              if (chunk.length > 0) idleTimeout.refresh();
               hash.update(chunk);
               receivedBytes += chunk.length;
               const now = performance.now();
@@ -118,10 +149,14 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
             },
           });
           await pipeline(
-            response.body,
+            Readable.fromWeb(
+              response.body as unknown as ReadableStream<Uint8Array>,
+            ),
             verify,
             createWriteStream(path, { flags: "wx" }),
+            { signal },
           );
+          signal.throwIfAborted();
           if (reportedBytes !== receivedBytes) report(performance.now());
           if (hash.digest("hex") !== installer.sha256)
             throw new Error("update-checksum-mismatch");
@@ -139,8 +174,14 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
         }
         return { ok: true, value: null, revision: 0 };
       } catch {
+        if (download?.signal.reason === downloadCancelled)
+          return updateError("下载已取消。", "UPDATE_DOWNLOAD_CANCELLED");
+        if (download?.signal.reason === downloadStalled)
+          return updateError(updateDownloadStalledMessage);
         return updateError("无法打开或安装更新，请检查网络后重试。");
       } finally {
+        clearTimeout(timeout);
+        download = undefined;
         if (folder && !staged)
           await rm(folder, { recursive: true, force: true }).catch(() => {
             console.error("update-cleanup-failed");
