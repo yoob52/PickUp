@@ -7,6 +7,7 @@ import type {
   NotionReply,
 } from "./notion-contracts";
 import type { ObsidianInput, ObsidianReply } from "./obsidian-contracts";
+import type { AiInput, AiReply } from "./ai-contracts";
 import {
   TASK_STATUSES,
   type StatusCounts,
@@ -566,6 +567,7 @@ export type PickupAPI = {
   account(input: AccountInput): Promise<Result<AccountReply>>;
   notion(input: NotionInput): Promise<Result<NotionReply>>;
   obsidian(input: ObsidianInput): Promise<Result<ObsidianReply>>;
+  ai(input: AiInput): Promise<Result<AiReply>>;
   enableSync(input: EnableSyncInput): Promise<Result<SyncStatus>>;
   pairWithPayload(payload: string): Promise<Result<SyncStatus>>;
   disableSync(): Promise<Result<SyncStatus>>;

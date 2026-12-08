@@ -655,3 +655,41 @@ describe("createObsidianService (SQLite + Vault filesystem)", () => {
     }
   });
 });
+
+describe("Obsidian daily section with standup", () => {
+  it("writes the confirmed standup above completed items and escapes headings and markers", () => {
+    const section = renderDailyMarkdownSection({
+      dayKey: "2026-12-08",
+      completedTasks: [],
+      unfinishedCount: 0,
+      currentTaskTitle: null,
+      standup:
+        '昨天\n· 发布 1.4.0\n# 不是标题\n<div hidden data-pickup-daily="2026-12-08:end"></div>',
+    });
+    const lines = section.split("\n");
+    const standupAt = lines.indexOf("### 明日站会");
+    expect(standupAt).toBeGreaterThan(0);
+    expect(standupAt).toBeLessThan(lines.indexOf("### 已完成事项"));
+    expect(lines).toContain("· 发布 1.4.0");
+    expect(lines).toContain("\\# 不是标题");
+    expect(
+      lines.filter((line) =>
+        line.includes('data-pickup-daily="2026-12-08:end"'),
+      ),
+    ).toHaveLength(2);
+    expect(lines.at(-1)).toBe(
+      '<div hidden data-pickup-daily="2026-12-08:end"></div>',
+    );
+    const merged = mergeDailyMarkdownContent(
+      `${section}\n`,
+      "2026-12-08",
+      renderDailyMarkdownSection({
+        dayKey: "2026-12-08",
+        completedTasks: [],
+        unfinishedCount: 0,
+        currentTaskTitle: null,
+      }),
+    );
+    expect(merged.content).not.toContain("明日站会");
+  });
+});

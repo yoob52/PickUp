@@ -481,6 +481,7 @@ export function renderDailyMarkdownSection(params: {
   unfinishedCount: number;
   currentTaskTitle: string | null;
   breakpointsByTask?: ReadonlyMap<string, BreakpointRecord[]>;
+  standup?: string;
 }): string {
   const { start, end } = dailyMarkers(params.dayKey);
   const title = params.showDate ? `每日总结 · ${params.dayKey}` : "每日总结";
@@ -493,6 +494,13 @@ export function renderDailyMarkdownSection(params: {
   ];
   if (params.currentTaskTitle) {
     lines.push("", `**当前进行**：${markdownLine(params.currentTaskTitle)}`);
+  }
+  const standup = params.standup?.trim();
+  if (standup) {
+    lines.push("", "### 明日站会", "");
+    for (const line of standup.split(/\r?\n/)) {
+      lines.push(line.trimEnd().replace(/^(\s*)([#<])/, "$1\\$2"));
+    }
   }
   lines.push("", "### 已完成事项", "");
   if (params.completedTasks.length === 0) {
@@ -960,6 +968,7 @@ export function createObsidianService(
             completedTasks,
             unfinishedCount: firstReview.counts.unfinished,
             currentTaskTitle: firstReview.currentTask?.title ?? null,
+            standup: input.standup,
             breakpointsByTask: input.includeBreakpoints
               ? new Map(
                   completedTasks

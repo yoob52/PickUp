@@ -18,6 +18,7 @@ import type {
   ObsidianInput,
 } from "../../../shared/obsidian-contracts";
 import { Button } from "../ui/primitives";
+import { AiSettingsCard } from "./AiSettingsCard";
 
 export type IntegrationsEnabledState = {
   notion: boolean;
@@ -349,6 +350,8 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
           </p>
         </div>
       </div>
+
+      <AiSettingsCard onNotice={onNotice} />
 
       {/* Notion Card */}
       <article
