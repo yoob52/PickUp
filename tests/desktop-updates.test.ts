@@ -206,6 +206,37 @@ it("reports progress when streaming the installer, not when reusing it", async (
   expect(onProgress).not.toHaveBeenCalled();
 });
 
+it("can download a verified Windows installer when GitHub's API is rate limited", async () => {
+  const sha256 = createHash("sha256").update(installer).digest("hex");
+  mocks.fetch
+    .mockResolvedValueOnce(
+      new Response(null, {
+        status: 403,
+        headers: { "x-ratelimit-remaining": "0" },
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(`\uFEFF${sha256}  PickUp Setup 1.1.0.exe\r\n`),
+    );
+  const updates = createDesktopUpdates({ quit: vi.fn() });
+  await expect(updates.checkForUpdate()).resolves.toMatchObject({
+    ok: true,
+    value: { version: "1.1.0", action: "download" },
+  });
+  expect(mocks.fetch).toHaveBeenNthCalledWith(
+    2,
+    "https://github.com/yoob52/PickUp/releases/latest/download/SHA256SUMS.txt",
+    { signal: expect.any(AbortSignal) },
+  );
+  await expect(updates.applyUpdate()).resolves.toMatchObject({
+    ok: true,
+    value: { version: "1.1.0", action: "restart" },
+  });
+  expect(mocks.fetch).toHaveBeenNthCalledWith(3, url, {
+    signal: expect.any(AbortSignal),
+  });
+});
+
 async function startApplying() {
   const desktop = createDesktop({
     store: { close: mocks.closeStore } as unknown as StoreClient,
