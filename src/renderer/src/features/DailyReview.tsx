@@ -360,7 +360,9 @@ export function DailyReviewDialog({
       const res = await window.pickup.obsidian({
         action: "exportDailyReview",
         includeBreakpoints,
-        ...(standupText.trim() ? { standup: standupText } : {}),
+        ...(standupText.trim() && standup?.dayKey === review?.dayKey
+          ? { standup: standupText }
+          : {}),
       });
       if (!res.ok || res.value.action !== "exportDailyReview") {
         const msg = !res.ok ? res.message : "写入 Obsidian 失败。";
