@@ -1,9 +1,14 @@
 import { z } from "zod";
 
+const dailyFileModeSchema = z.enum(["perDate", "fixed"]);
+export type ObsidianDailyFileMode = z.infer<typeof dailyFileModeSchema>;
+
 export type ObsidianConfig = {
   enabled: boolean;
   configured: boolean;
   vaultPath: string;
+  dailyFileMode: ObsidianDailyFileMode;
+  dailyFixedPath: string;
   dailyFolder: string;
   dailyFilenameFormat: string;
   todoSourcePath: string;
@@ -56,6 +61,8 @@ export const obsidianInputSchema = z.discriminatedUnion("action", [
       action: z.literal("saveConfig"),
       enabled: z.boolean().optional(),
       vaultPath: pathStr.optional(),
+      dailyFileMode: dailyFileModeSchema.optional(),
+      dailyFixedPath: relPathStr.optional(),
       dailyFolder: relPathStr.optional(),
       dailyFilenameFormat: formatStr.optional(),
       todoSourcePath: relPathStr.optional(),

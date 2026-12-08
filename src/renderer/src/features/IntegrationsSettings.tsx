@@ -12,7 +12,11 @@ import type {
   NotionSourceType,
   NotionTargetOption,
 } from "../../../shared/notion-contracts";
-import type { ObsidianConfig } from "../../../shared/obsidian-contracts";
+import type {
+  ObsidianConfig,
+  ObsidianDailyFileMode,
+  ObsidianInput,
+} from "../../../shared/obsidian-contracts";
 import { Button } from "../ui/primitives";
 
 export type IntegrationsEnabledState = {
@@ -36,6 +40,9 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
   const [obsidianBusy, setObsidianBusy] = useState(false);
   const [obsidianError, setObsidianError] = useState("");
   const [vaultPathDraft, setVaultPathDraft] = useState("");
+  const [dailyModeDraft, setDailyModeDraft] =
+    useState<ObsidianDailyFileMode>("perDate");
+  const [dailyFixedPathDraft, setDailyFixedPathDraft] = useState("");
   const [dailyFolderDraft, setDailyFolderDraft] = useState("Daily");
   const [dailyFormatDraft, setDailyFormatDraft] = useState("YYYY-MM-DD");
   const [todoSourceDraft, setTodoSourceDraft] = useState("");
@@ -85,6 +92,8 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
       nextObsidian = obsidianRes.value.config;
       setObsidian(nextObsidian);
       setVaultPathDraft(nextObsidian.vaultPath);
+      setDailyModeDraft(nextObsidian.dailyFileMode);
+      setDailyFixedPathDraft(nextObsidian.dailyFixedPath);
       setDailyFolderDraft(nextObsidian.dailyFolder);
       setDailyFormatDraft(nextObsidian.dailyFilenameFormat || "YYYY-MM-DD");
       setTodoSourceDraft(nextObsidian.todoSourcePath);
@@ -186,15 +195,7 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
   }
 
   async function saveObsidianPatch(
-    patch: {
-      enabled?: boolean;
-      vaultPath?: string;
-      dailyFolder?: string;
-      dailyFilenameFormat?: string;
-      todoSourcePath?: string;
-      todoTag?: string;
-      autoWriteback?: boolean;
-    },
+    patch: Omit<Extract<ObsidianInput, { action: "saveConfig" }>, "action">,
     successMsg: string,
   ) {
     if (obsidianBusy) return;
@@ -214,6 +215,10 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
       const next = res.value.config;
       setObsidian(next);
       if (patch.vaultPath !== undefined) setVaultPathDraft(next.vaultPath);
+      if (patch.dailyFileMode !== undefined)
+        setDailyModeDraft(next.dailyFileMode);
+      if (patch.dailyFixedPath !== undefined)
+        setDailyFixedPathDraft(next.dailyFixedPath);
       if (patch.dailyFolder !== undefined)
         setDailyFolderDraft(next.dailyFolder);
       if (patch.dailyFilenameFormat !== undefined) {
@@ -296,11 +301,18 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
         onNotice(msg, "error");
         return;
       }
+      const dailyFields =
+        dailyModeDraft === "fixed"
+          ? { dailyFixedPath: dailyFixedPathDraft }
+          : {
+              dailyFolder: dailyFolderDraft.trim(),
+              dailyFilenameFormat: dailyFormatDraft.trim() || "YYYY-MM-DD",
+            };
       const saveRes = await window.pickup.obsidian({
         action: "saveConfig",
         vaultPath: testRes.value.vaultPath,
-        dailyFolder: dailyFolderDraft.trim(),
-        dailyFilenameFormat: dailyFormatDraft.trim() || "YYYY-MM-DD",
+        dailyFileMode: dailyModeDraft,
+        ...dailyFields,
         todoSourcePath: todoSourceDraft.trim(),
         todoTag: todoTagDraft.trim(),
       });
@@ -312,6 +324,9 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
       }
       setObsidian(saveRes.value.config);
       setVaultPathDraft(saveRes.value.config.vaultPath);
+      if (dailyModeDraft === "fixed") {
+        setDailyFixedPathDraft(saveRes.value.config.dailyFixedPath);
+      }
       setVaultInfo(
         `已识别 Vault「${testRes.value.vaultName}」（${testRes.value.markdownCount} 篇笔记）`,
       );
@@ -653,35 +668,79 @@ export function IntegrationsSettings({ onNotice, onEnabledChange }: Props) {
               ) : null}
             </div>
 
-            <div className="notion-field-grid">
+            <div className="notion-field">
+              <label htmlFor="obsidian-daily-mode">日报写入方式</label>
+              <select
+                id="obsidian-daily-mode"
+                className="notion-select"
+                value={dailyModeDraft}
+                disabled={obsidianBusy}
+                onChange={(event) =>
+                  setDailyModeDraft(
+                    event.target.value === "fixed" ? "fixed" : "perDate",
+                  )
+                }
+              >
+                <option value="perDate">按日期新建文件</option>
+                <option value="fixed">追加到固定文件</option>
+              </select>
+            </div>
+
+            {dailyModeDraft === "fixed" ? (
               <div className="notion-field">
-                <label htmlFor="obsidian-daily-folder">
-                  日报文件夹（相对路径）
+                <label htmlFor="obsidian-daily-fixed-path">
+                  固定文件（Vault 相对路径）
                 </label>
                 <input
-                  id="obsidian-daily-folder"
+                  id="obsidian-daily-fixed-path"
                   className="notion-input"
                   type="text"
-                  value={dailyFolderDraft}
+                  value={dailyFixedPathDraft}
                   disabled={obsidianBusy}
-                  placeholder="例如 Daily（留空写到根目录）"
-                  onChange={(event) => setDailyFolderDraft(event.target.value)}
+                  placeholder="例如 Daily/每日总结.md"
+                  onChange={(event) =>
+                    setDailyFixedPathDraft(event.target.value)
+                  }
                 />
+                <span className="helper">
+                  新日期追加到文件末尾，同一天再次写入会更新原有总结。
+                </span>
               </div>
+            ) : (
+              <div className="notion-field-grid">
+                <div className="notion-field">
+                  <label htmlFor="obsidian-daily-folder">
+                    日报文件夹（相对路径）
+                  </label>
+                  <input
+                    id="obsidian-daily-folder"
+                    className="notion-input"
+                    type="text"
+                    value={dailyFolderDraft}
+                    disabled={obsidianBusy}
+                    placeholder="例如 Daily（留空写到根目录）"
+                    onChange={(event) =>
+                      setDailyFolderDraft(event.target.value)
+                    }
+                  />
+                </div>
 
-              <div className="notion-field">
-                <label htmlFor="obsidian-daily-format">日报文件名格式</label>
-                <input
-                  id="obsidian-daily-format"
-                  className="notion-input"
-                  type="text"
-                  value={dailyFormatDraft}
-                  disabled={obsidianBusy}
-                  placeholder="YYYY-MM-DD"
-                  onChange={(event) => setDailyFormatDraft(event.target.value)}
-                />
+                <div className="notion-field">
+                  <label htmlFor="obsidian-daily-format">日报文件名格式</label>
+                  <input
+                    id="obsidian-daily-format"
+                    className="notion-input"
+                    type="text"
+                    value={dailyFormatDraft}
+                    disabled={obsidianBusy}
+                    placeholder="YYYY-MM-DD"
+                    onChange={(event) =>
+                      setDailyFormatDraft(event.target.value)
+                    }
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="notion-field-grid">
               <div className="notion-field">

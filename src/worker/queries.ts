@@ -58,17 +58,12 @@ function readAllSummaries(
   return mapTaskSummaries(db, selectTaskRows(db, where, parameters));
 }
 
-function breakpointPage(
+export function readTaskBreakpoints(
   db: SqliteDatabase,
   taskId: string,
-  offset: number,
-  limit: number,
-): Page<BreakpointRecord> {
-  const total = (
-    db
-      .prepare("SELECT count(*) AS total FROM breakpoints WHERE task_id = ?")
-      .get(taskId) as { total: number }
-  ).total;
+  offset = 0,
+  limit = -1,
+): BreakpointRecord[] {
   const rows = db
     .prepare(
       `SELECT seq, task_id, progress, next_step, reference_text, saved_at
@@ -82,20 +77,14 @@ function breakpointPage(
     reference_text: string;
     saved_at: number;
   }[];
-  return {
-    items: rows.map((row) => ({
-      seq: row.seq,
-      taskId: row.task_id,
-      progress: row.progress,
-      nextStep: row.next_step,
-      referenceText: row.reference_text,
-      savedAt: row.saved_at,
-    })),
-    total,
-    offset,
-    limit,
-    hasMore: offset + rows.length < total,
-  };
+  return rows.map((row) => ({
+    seq: row.seq,
+    taskId: row.task_id,
+    progress: row.progress,
+    nextStep: row.next_step,
+    referenceText: row.reference_text,
+    savedAt: row.saved_at,
+  }));
 }
 
 function transitionPage(
@@ -187,12 +176,19 @@ export function createQueries(db: SqliteDatabase) {
     if (!row) throw DomainError.notFound();
     return {
       task: mapTaskSummaries(db, [row])[0],
-      breakpoints: breakpointPage(
-        db,
-        input.taskId,
-        input.breakpointOffset,
-        input.breakpointLimit,
-      ),
+      breakpoints: {
+        items: readTaskBreakpoints(
+          db,
+          input.taskId,
+          input.breakpointOffset,
+          input.breakpointLimit,
+        ),
+        total: row.breakpoint_count,
+        offset: input.breakpointOffset,
+        limit: input.breakpointLimit,
+        hasMore:
+          input.breakpointOffset + input.breakpointLimit < row.breakpoint_count,
+      },
       transitions: transitionPage(
         db,
         input.taskId,

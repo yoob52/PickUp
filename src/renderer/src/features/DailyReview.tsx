@@ -389,7 +389,13 @@ export function DailyReviewDialog({
                       setIncludeBreakpoints(event.target.checked)
                     }
                   />
-                  <span>附带任务断点摘要</span>
+                  <span>
+                    {obsidianConfig?.enabled
+                      ? notionConfig?.enabled
+                        ? "附带任务断点（Obsidian 历史 / Notion 摘要）"
+                        : "附带任务断点历史"
+                      : "附带任务断点摘要"}
+                  </span>
                 </label>
               </div>
 

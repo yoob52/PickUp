@@ -292,6 +292,7 @@ it.each([false, true])(
     const own = listChangesSince(db, 0, 1000).changes;
     applyRemoteChanges(db, listChangesSince(other, 0, 1000).changes);
     db.exec(`DROP TABLE sync_uploads;DROP TABLE sync_outbox;DROP TABLE sync_destination;
+      DROP TABLE obsidian_config;
       CREATE TABLE sync_uploads(seq INTEGER PRIMARY KEY REFERENCES sync_changes(seq),blob TEXT NOT NULL);
       INSERT INTO sync_uploads SELECT seq,'retained-ciphertext' FROM sync_changes;
       PRAGMA user_version=7;`);

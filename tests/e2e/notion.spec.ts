@@ -139,8 +139,35 @@ test("opt-in integrations stay hidden by default and enable generic Notion + Obs
         join(vaultDir, status.value.targetPath),
         "utf8",
       );
-      expect(exportedMd).toContain("<!-- pickup:daily:start:");
+      expect(exportedMd).toContain(
+        `data-pickup-daily="${status.value.dayKey}:start"`,
+      );
     }
+
+    await page.getByRole("button", { name: "稍后收尾" }).click();
+    await page.getByRole("button", { name: "打开设置" }).click();
+    const mode = page.getByLabel("日报写入方式");
+    await expect(mode).toHaveValue("perDate");
+    await mode.selectOption("fixed");
+    await expect(page.getByLabel("日报文件名格式")).toHaveCount(0);
+    await page
+      .getByLabel("固定文件（Vault 相对路径）")
+      .fill("Daily/每日日报.md");
+    await page.getByRole("button", { name: "校验目录并保存配置" }).click();
+    await expect(page.getByText("Obsidian 集成配置已保存。")).toBeVisible();
+    await page.getByRole("button", { name: "完成", exact: true }).click();
+
+    await page.getByRole("button", { name: "今日收尾" }).click();
+    await expect(page.getByText("Daily/每日日报.md")).toBeVisible();
+    await page.getByRole("button", { name: "写入 Obsidian" }).click();
+    const update = page.getByRole("button", { name: "更新 Obsidian" });
+    await expect(update).toBeEnabled();
+    await update.click();
+    await expect(update).toBeEnabled();
+    const fixedMd = await readFile(join(vaultDir, "Daily/每日日报.md"), "utf8");
+    expect(fixedMd.match(/^## 每日总结 · \d{4}-\d{2}-\d{2}$/gm)).toHaveLength(
+      1,
+    );
   } finally {
     await app.close();
     await rm(directory, { recursive: true, force: true });

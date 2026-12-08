@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type {
+  BreakpointRecord,
   CreateTaskInput,
   CreateTaskValue,
   DailyReview,
@@ -17,6 +18,7 @@ import type {
   WorkerObsidianRequest,
 } from "../shared/obsidian-contracts";
 import { DomainError } from "./errors";
+import { readTaskBreakpoints } from "./queries";
 import type { SqliteDatabase } from "./sqlite";
 
 const IGNORED_DIRS = new Set([".obsidian", ".trash", ".git", "node_modules"]);
@@ -26,6 +28,8 @@ const MAX_FILE_BYTES = 1024 * 1024; // 1MB guard per markdown file
 
 type ObsidianConfigRow = {
   vault_path: string;
+  daily_file_mode: ObsidianConfig["dailyFileMode"];
+  daily_fixed_path: string;
   daily_folder: string;
   daily_filename_format: string;
   todo_source_path: string;
@@ -68,7 +72,7 @@ function writeEnabled(db: SqliteDatabase, enabled: boolean, now: number): void {
 function readConfigRow(db: SqliteDatabase): ObsidianConfigRow {
   return db
     .prepare(
-      `SELECT vault_path, daily_folder, daily_filename_format,
+      `SELECT vault_path, daily_file_mode, daily_fixed_path, daily_folder, daily_filename_format,
               todo_source_path, todo_tag, auto_writeback, updated_at
        FROM obsidian_config WHERE singleton = 1`,
     )
@@ -80,6 +84,8 @@ function toConfig(row: ObsidianConfigRow, enabled: boolean): ObsidianConfig {
     enabled,
     configured: row.vault_path.trim().length > 0,
     vaultPath: row.vault_path,
+    dailyFileMode: row.daily_file_mode,
+    dailyFixedPath: row.daily_fixed_path,
     dailyFolder: row.daily_folder,
     dailyFilenameFormat: row.daily_filename_format || "YYYY-MM-DD",
     todoSourcePath: row.todo_source_path,
@@ -196,6 +202,36 @@ export function buildDailyRelativePath(
     .replace(/\\/g, "/")
     .replace(/^\/+|\/+$/g, "");
   return folder ? `${folder}/${filename}` : filename;
+}
+
+function fixedDailyRelativePath(rawPath: string): string {
+  const relativePath = rawPath.trim().replace(/\\/g, "/");
+  if (
+    !/[^/]+\.md$/i.test(relativePath) ||
+    relativePath.startsWith("/") ||
+    /[:*?"<>|\u0000-\u001f]/.test(relativePath) ||
+    relativePath
+      .split("/")
+      .some((part) => !part || part === "." || part === "..")
+  ) {
+    throw DomainError.validation(
+      "请输入 Vault 内的 Markdown 文件相对路径，例如 Daily/每日总结.md。",
+    );
+  }
+  return relativePath;
+}
+
+function dailyExportRelativePath(
+  config: ObsidianConfigRow,
+  dayKey: string,
+): string {
+  return config.daily_file_mode === "fixed"
+    ? fixedDailyRelativePath(config.daily_fixed_path)
+    : buildDailyRelativePath(
+        config.daily_folder,
+        config.daily_filename_format,
+        dayKey,
+      );
 }
 
 function normalizeTodoText(raw: string): string {
@@ -384,43 +420,103 @@ export function parseMarkdownTodos(
   return candidates;
 }
 
+function dailyMarkers(dayKey: string) {
+  return {
+    start: `<div hidden data-pickup-daily="${dayKey}:start"></div>`,
+    end: `<div hidden data-pickup-daily="${dayKey}:end"></div>`,
+  };
+}
+
+function markdownText(value: string): string {
+  return value.replace(/[\\`*_{}\[\]#<>~%!=|&]/g, "\\$&");
+}
+
+function markdownLine(value: string): string {
+  return markdownText(value.trim().replace(/\s*\r?\n\s*/g, " "));
+}
+
+function addMarkdownField(
+  lines: string[],
+  indent: string,
+  label: string,
+  value: string,
+) {
+  const content = value.replace(/^(?:[^\S\r\n]*\r?\n)+/, "").trimEnd();
+  if (!content) return;
+  const fieldLines = content.split(/\r?\n/).map((line) => line.trimEnd());
+  if (fieldLines.some((line) => /^\s/.test(line))) {
+    const fence = "`".repeat(
+      Math.max(3, ...(content.match(/`+/g) ?? []).map((run) => run.length + 1)),
+    );
+    const continuation = indent + "  ";
+    lines.push(
+      `${indent}- **${label}**：`,
+      continuation + fence,
+      ...fieldLines.map((line) => continuation + line),
+      continuation + fence,
+    );
+    return;
+  }
+  const text = fieldLines.map((line) =>
+    markdownText(line)
+      .replace(/^([-+])(?=\s|-)/, "\\$1")
+      .replace(/^(\d+)([.)])(?=\s)/, "$1\\$2"),
+  );
+  lines.push(`${indent}- **${label}**：${text.join(`  \n${indent}  `)}`);
+}
+
+const checkpointTime = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 export function renderDailyMarkdownSection(params: {
   dayKey: string;
+  showDate?: boolean;
   completedTasks: TaskSummary[];
   unfinishedCount: number;
   currentTaskTitle: string | null;
-  includeBreakpoints: boolean;
+  breakpointsByTask?: ReadonlyMap<string, BreakpointRecord[]>;
 }): string {
-  const startMarker = `<!-- pickup:daily:start:${params.dayKey} -->`;
-  const endMarker = `<!-- pickup:daily:end:${params.dayKey} -->`;
+  const { start, end } = dailyMarkers(params.dayKey);
+  const title = params.showDate ? `每日总结 · ${params.dayKey}` : "每日总结";
   const lines: string[] = [
-    startMarker,
-    `## PickUp 每日总结（${params.dayKey}）`,
+    start,
     "",
-  ];
-  if (params.completedTasks.length === 0) {
-    lines.push("- 今天还没有已完成的事项。");
-  } else {
-    for (const task of params.completedTasks) {
-      const bp =
-        params.includeBreakpoints && task.latestBreakpoint
-          ? task.latestBreakpoint.progress || task.latestBreakpoint.nextStep
-          : "";
-      lines.push(bp ? `- [x] ${task.title}（${bp}）` : `- [x] ${task.title}`);
-    }
-  }
-  const summaryParts = [
-    `已完成 ${params.completedTasks.length} 项`,
-    `未结束 ${params.unfinishedCount} 项`,
+    `## ${title}`,
+    "",
+    `已完成 ${params.completedTasks.length} 项 · 未结束 ${params.unfinishedCount} 项`,
   ];
   if (params.currentTaskTitle) {
-    summaryParts.push(`当前进行：${params.currentTaskTitle}`);
+    lines.push("", `**当前进行**：${markdownLine(params.currentTaskTitle)}`);
   }
-  lines.push(
-    "",
-    `> 由 PickUp 自动同步 · ${summaryParts.join(" · ")}`,
-    endMarker,
-  );
+  lines.push("", "### 已完成事项", "");
+  if (params.completedTasks.length === 0) {
+    lines.push("今天还没有已完成的事项。");
+  } else {
+    for (const task of params.completedTasks) {
+      lines.push(`#### ${markdownLine(task.title)}`, "");
+      addMarkdownField(lines, "", "备注", task.note);
+      const breakpoints = params.breakpointsByTask?.get(task.id);
+      if (breakpoints?.length) {
+        if (task.note.trim()) lines.push("");
+        lines.push("**断点历史**", "");
+        for (const entry of breakpoints) {
+          lines.push(`- ${checkpointTime.format(entry.savedAt)}`);
+          addMarkdownField(lines, "  ", "进展", entry.progress);
+          addMarkdownField(lines, "  ", "下一步", entry.nextStep);
+          addMarkdownField(lines, "  ", "参考文本", entry.referenceText);
+        }
+      }
+      if (lines.at(-1) !== "") lines.push("");
+    }
+  }
+  if (lines.at(-1) !== "") lines.push("");
+  lines.push(end);
   return lines.join("\n");
 }
 
@@ -431,25 +527,55 @@ export function mergeDailyMarkdownContent(
 ): { content: string; updated: boolean } {
   if (existingContent === null) {
     return {
-      content: `# ${dayKey}\n\n${section}\n`,
+      content: `${section}\n`,
       updated: false,
     };
   }
-  const startMarker = `<!-- pickup:daily:start:${dayKey} -->`;
-  const endMarker = `<!-- pickup:daily:end:${dayKey} -->`;
-  const startIdx = existingContent.indexOf(startMarker);
-  const endIdx = existingContent.indexOf(endMarker);
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-    const before = existingContent.slice(0, startIdx);
-    const after = existingContent.slice(endIdx + endMarker.length);
-    return {
-      content: `${before}${section}${after}`,
-      updated: true,
-    };
+  const newline = existingContent.includes("\r\n") ? "\r\n" : "\n";
+  const block = section.replace(/\n/g, newline);
+  const legacy = {
+    start: `<!-- pickup:daily:start:${dayKey} -->`,
+    end: `<!-- pickup:daily:end:${dayKey} -->`,
+  };
+  const lines = existingContent.split(/(?<=\n)/);
+  const current = dailyMarkers(dayKey);
+  const targetMarkers = [current.start, current.end, legacy.start, legacy.end];
+  const boundaries = lines.flatMap((line, index) => {
+    const text = line.replace(/\r?\n$/, "");
+    return /^(?:<div hidden data-pickup-daily="\d{4}-\d{2}-\d{2}:(?:start|end)"><\/div>|<!-- pickup:daily:(?:start|end):\d{4}-\d{2}-\d{2} -->)$/.test(
+      text,
+    )
+      ? [{ text, index }]
+      : [];
+  });
+  const matching = boundaries.filter(({ text }) =>
+    targetMarkers.includes(text),
+  );
+  if (matching.length > 0) {
+    const [first, last] = matching;
+    if (
+      matching.length !== 2 ||
+      ![current, legacy].some(
+        ({ start, end }) => first.text === start && last.text === end,
+      ) ||
+      boundaries[boundaries.indexOf(first) + 1] !== last
+    ) {
+      throw DomainError.validation(
+        `Obsidian 笔记中的 ${dayKey} 总结边界不完整或重复，请修复后重试。原笔记未修改。`,
+      );
+    }
+    const before = lines.slice(0, first.index).join("");
+    const after = lines.slice(last.index).join("").slice(last.text.length);
+    const gap = /^\r?\n[^\r\n]/.test(after) ? newline : "";
+    return { content: before + block + gap + after, updated: true };
   }
-  const trimmed = existingContent.replace(/\s+$/, "");
-  const next = trimmed ? `${trimmed}\n\n${section}\n` : `${section}\n`;
-  return { content: next, updated: true };
+  const gap =
+    !existingContent || /\r?\n\r?\n$/.test(existingContent)
+      ? ""
+      : existingContent.endsWith("\n")
+        ? newline
+        : newline + newline;
+  return { content: existingContent + gap + block + newline, updated: true };
 }
 
 function ensureSafeDirInsideVault(vaultReal: string, dirPath: string): void {
@@ -588,6 +714,8 @@ export function createObsidianService(
           input.vaultPath !== undefined
             ? input.vaultPath.trim()
             : current.vault_path;
+        const nextDailyMode = input.dailyFileMode ?? current.daily_file_mode;
+        const nextFixedPath = input.dailyFixedPath ?? current.daily_fixed_path;
         const nextDailyFolder =
           input.dailyFolder !== undefined
             ? input.dailyFolder.trim()
@@ -613,6 +741,8 @@ export function createObsidianService(
         // without blocking enable/disable toggles if a previously saved Vault was moved.
         const editingPathOrFormat =
           input.vaultPath !== undefined ||
+          input.dailyFileMode !== undefined ||
+          input.dailyFixedPath !== undefined ||
           input.dailyFolder !== undefined ||
           input.dailyFilenameFormat !== undefined ||
           input.todoSourcePath !== undefined;
@@ -622,12 +752,19 @@ export function createObsidianService(
             nextDailyFormat,
             "2026-01-01",
           );
+          const previewFixedRel =
+            nextDailyMode === "fixed" || nextFixedPath
+              ? fixedDailyRelativePath(nextFixedPath)
+              : "";
           if (
             nextVault &&
             (input.vaultPath !== undefined || fs.existsSync(nextVault))
           ) {
             const vaultReal = assertVaultDir(nextVault);
-            resolveInsideVault(vaultReal, previewDailyRel);
+            resolveInsideVault(
+              vaultReal,
+              nextDailyMode === "fixed" ? previewFixedRel : previewDailyRel,
+            );
             if (nextTodoSource) {
               resolveInsideVault(vaultReal, nextTodoSource);
             }
@@ -641,6 +778,8 @@ export function createObsidianService(
         db.prepare(
           `UPDATE obsidian_config SET
              vault_path = ?,
+             daily_file_mode = ?,
+             daily_fixed_path = ?,
              daily_folder = ?,
              daily_filename_format = ?,
              todo_source_path = ?,
@@ -650,6 +789,8 @@ export function createObsidianService(
            WHERE singleton = 1`,
         ).run(
           nextVault,
+          nextDailyMode,
+          nextFixedPath,
           nextDailyFolder,
           nextDailyFormat,
           nextTodoSource,
@@ -758,16 +899,13 @@ export function createObsidianService(
         }
         const row = readConfigRow(db);
         const config = toConfig(row, readEnabled(db));
-        const targetPath = buildDailyRelativePath(
-          config.dailyFolder,
-          config.dailyFilenameFormat,
-          req.dayRange.dayKey,
-        );
+        const targetPath = dailyExportRelativePath(row, req.dayRange.dayKey);
+        const record = readDailyExport(db, req.dayRange.dayKey);
         return {
           action: "getDailyExportStatus",
           dayKey: req.dayRange.dayKey,
           targetPath,
-          record: readDailyExport(db, req.dayRange.dayKey),
+          record: record?.targetPath === targetPath ? record : null,
           config,
         };
       }
@@ -785,11 +923,7 @@ export function createObsidianService(
         const run = (async (): Promise<ObsidianReply> => {
           const row = readConfigRow(db);
           const vaultReal = assertVaultDir(row.vault_path);
-          const relPath = buildDailyRelativePath(
-            row.daily_folder,
-            row.daily_filename_format,
-            dayRange.dayKey,
-          );
+          const relPath = dailyExportRelativePath(row, dayRange.dayKey);
           const fullPath = resolveInsideVault(vaultReal, relPath);
           const parentDir = path.dirname(fullPath);
           ensureSafeDirInsideVault(vaultReal, parentDir);
@@ -820,10 +954,19 @@ export function createObsidianService(
 
           const section = renderDailyMarkdownSection({
             dayKey: dayRange.dayKey,
+            showDate:
+              row.daily_file_mode === "fixed" ||
+              !path.basename(relPath).includes(dayRange.dayKey),
             completedTasks,
             unfinishedCount: firstReview.counts.unfinished,
             currentTaskTitle: firstReview.currentTask?.title ?? null,
-            includeBreakpoints: input.includeBreakpoints,
+            breakpointsByTask: input.includeBreakpoints
+              ? new Map(
+                  completedTasks
+                    .filter((task) => task.breakpointCount > 0)
+                    .map((task) => [task.id, readTaskBreakpoints(db, task.id)]),
+                )
+              : undefined,
           });
 
           const existingContent = fs.existsSync(fullPath)

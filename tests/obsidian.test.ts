@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -126,13 +127,12 @@ describe("Obsidian vault path safety & helpers", () => {
       completedTasks: [],
       unfinishedCount: 2,
       currentTaskTitle: "排查同步问题",
-      includeBreakpoints: true,
     });
     const manual = "# 2026-11-28\n\n## 我的随手记\n今天喝了拿铁。\n";
     const first = mergeDailyMarkdownContent(manual, "2026-11-28", section1);
     expect(first.updated).toBe(true);
     expect(first.content).toContain("今天喝了拿铁。");
-    expect(first.content).toContain("<!-- pickup:daily:start:2026-11-28 -->");
+    expect(first.content).toContain('data-pickup-daily="2026-11-28:start"');
 
     const withFooter = `${first.content}\n## 晚间复盘\n继续保持。\n`;
     const section2 = renderDailyMarkdownSection({
@@ -140,7 +140,6 @@ describe("Obsidian vault path safety & helpers", () => {
       completedTasks: [],
       unfinishedCount: 0,
       currentTaskTitle: null,
-      includeBreakpoints: false,
     });
     const second = mergeDailyMarkdownContent(
       withFooter,
@@ -152,12 +151,184 @@ describe("Obsidian vault path safety & helpers", () => {
     expect(second.content).toContain("今天还没有已完成的事项。");
     expect(second.content).toContain("未结束 0 项");
     expect(
-      second.content.match(/<!-- pickup:daily:start:2026-11-28 -->/g),
+      second.content.match(/data-pickup-daily="2026-11-28:start"/g),
     ).toHaveLength(1);
+  });
+
+  it("replaces a legacy block without touching surrounding content or its line endings", () => {
+    const dayKey = "2026-11-28";
+    const before = "# 手写标题\r\n\r\n";
+    const after = "\r\n\r\n> 手写结语  \r\n";
+    const legacy = [
+      "<!-- pickup:daily:start:2026-11-28 -->",
+      "## 旧版总结",
+      "",
+      "> 由 PickUp 自动同步",
+      "<!-- pickup:daily:end:2026-11-28 -->",
+    ].join("\r\n");
+    const section = renderDailyMarkdownSection({
+      dayKey,
+      completedTasks: [],
+      unfinishedCount: 0,
+      currentTaskTitle: null,
+    });
+    const { content } = mergeDailyMarkdownContent(
+      before + legacy + after,
+      dayKey,
+      section,
+    );
+    expect(content).toBe(before + section.replace(/\n/g, "\r\n") + after);
+    expect(content).not.toContain("<!--");
+  });
+
+  it("refuses to replace a broken same-day block or cross another block's boundary", () => {
+    const dayKey = "2026-11-28";
+    const section = renderDailyMarkdownSection({
+      dayKey,
+      completedTasks: [],
+      unfinishedCount: 0,
+      currentTaskTitle: null,
+    });
+    const open = section.slice(0, section.lastIndexOf("\n"));
+    const end = section.slice(section.lastIndexOf("\n") + 1);
+    const manual = "## 手写复盘\n\n这行不得丢失。";
+    const anotherDay = section.replaceAll(dayKey, "2026-11-29");
+    for (const existing of [
+      `${open}\n\n${manual}\n`,
+      `${open}\n\n${manual}\n\n${section}\n`,
+      `${open}\n\n${manual}\n\n${anotherDay}\n\n${end}\n`,
+    ]) {
+      expect(() =>
+        mergeDailyMarkdownContent(existing, dayKey, section),
+      ).toThrow(/总结边界不完整或重复.*原笔记未修改/);
+    }
   });
 });
 
 describe("createObsidianService (SQLite + Vault filesystem)", () => {
+  it("appends separate dates to a fixed note and refreshes one date with its full checkpoint history", async () => {
+    const { db, close } = openTestDb();
+    try {
+      const vaultPath = makeTempDir("pickup-fixed-vault-");
+      const commands = createCommands(db);
+      const queries = createQueries(db);
+      const service = createObsidianService(db, {
+        createTask: (input) => commands.createTask(input).value,
+        dailyReview: queries.dailyReview,
+      });
+      const dailyFixedPath = "Daily/每日总结.md";
+      const dailyFileMode = "fixed";
+      await expect(
+        service.handle({
+          input: {
+            action: "saveConfig",
+            vaultPath,
+            dailyFileMode,
+            dailyFixedPath: "../逃逸.md",
+          },
+        }),
+      ).rejects.toThrow(/文件相对路径/);
+      await expect(
+        service.handle({
+          input: {
+            action: "saveConfig",
+            vaultPath,
+            dailyFileMode,
+            dailyFixedPath,
+          },
+        }),
+      ).resolves.toMatchObject({ config: { dailyFileMode, dailyFixedPath } });
+
+      const {
+        value: { taskId },
+      } = commands.createTask({
+        commandId: randomUUID(),
+        title: "回顾商家迁移",
+        note: "迁移项目备注\n保留第二行",
+      });
+      const taskRef = () => ({
+        taskId,
+        expectedVersion: queries
+          .workspaceSnapshot()
+          .unfinished.find((task) => task.id === taskId)!.version,
+      });
+      for (const progress of ["开始通知商家", "商家通知已完成"]) {
+        commands.saveBreakpoint({
+          commandId: randomUUID(),
+          task: taskRef(),
+          breakpoint: {
+            progress,
+            nextStep: "核对发送结果",
+            referenceText:
+              progress === "开始通知商家"
+                ? "services:\n  worker:\n    image: pickup"
+                : "批次 A\n批次 B",
+          },
+        });
+      }
+      commands.completeTask({ commandId: randomUUID(), task: taskRef() });
+
+      const boundary = Date.now() + 60_000;
+      const firstDay = { dayKey: "2026-11-28", startUtc: 0, endUtc: boundary };
+      const nextDay = {
+        dayKey: "2026-11-29",
+        startUtc: boundary,
+        endUtc: boundary + 86_400_000,
+      };
+      const notePath = path.join(vaultPath, dailyFixedPath);
+      fs.mkdirSync(path.dirname(notePath));
+      const manual = "# 工作记录\n\n此处为手写内容。  \n";
+      fs.writeFileSync(notePath, manual, "utf8");
+      await expect(
+        service.handle({
+          input: { action: "getDailyExportStatus" },
+          dayRange: firstDay,
+        }),
+      ).resolves.toMatchObject({ targetPath: dailyFixedPath, record: null });
+      const exportDay = (
+        dayRange: typeof firstDay,
+        includeBreakpoints: boolean,
+      ) =>
+        service.handle({
+          input: { action: "exportDailyReview", includeBreakpoints },
+          dayRange,
+        });
+
+      await exportDay(firstDay, false);
+      expect(fs.readFileSync(notePath, "utf8")).not.toContain("断点历史");
+      await exportDay(nextDay, true);
+      const before = fs.readFileSync(notePath, "utf8");
+      expect(before.startsWith(manual)).toBe(true);
+      const secondSection = before.slice(
+        before.indexOf('<div hidden data-pickup-daily="2026-11-29:start">'),
+      );
+      expect(secondSection).toContain("## 每日总结 · 2026-11-29");
+      await exportDay(firstDay, true);
+      const after = fs.readFileSync(notePath, "utf8");
+      expect(after.startsWith(manual)).toBe(true);
+      expect(after.endsWith(secondSection)).toBe(true);
+      expect(after.match(/## 每日总结 · 2026-11-28/g)).toHaveLength(1);
+      expect(after).toContain("#### 回顾商家迁移");
+      expect(after).toContain("- **备注**：迁移项目备注  \n  保留第二行");
+      expect(after).toContain("**断点历史**");
+      expect(after).toMatch(
+        /- \d{4}\/\d{2}\/\d{2} \d{2}:\d{2}\n  - \*\*进展\*\*：商家通知已完成/,
+      );
+      expect(after.indexOf("商家通知已完成")).toBeLessThan(
+        after.indexOf("开始通知商家"),
+      );
+      expect(after).toContain("**下一步**：核对发送结果");
+      expect(after).toContain("**参考文本**：批次 A  \n    批次 B");
+      expect(after).toContain(
+        "  - **参考文本**：\n    ```\n    services:\n      worker:\n        image: pickup\n    ```",
+      );
+      await exportDay(firstDay, true);
+      expect(fs.readFileSync(notePath, "utf8")).toBe(after);
+    } finally {
+      close();
+    }
+  });
+
   it("scans Vault, deduplicates imports, exports daily notes preserving manual content, and writes back", async () => {
     const { db, close } = openTestDb();
     try {
@@ -188,6 +359,7 @@ describe("createObsidianService (SQLite + Vault filesystem)", () => {
       if (initial.action === "getConfig") {
         expect(initial.config.enabled).toBe(false);
         expect(initial.config.configured).toBe(false);
+        expect(initial.config.dailyFileMode).toBe("perDate");
       }
 
       const tested = await service.handle({
@@ -331,9 +503,9 @@ describe("createObsidianService (SQLite + Vault filesystem)", () => {
 
       const dailyContent = fs.readFileSync(dailyPath, "utf8");
       expect(dailyContent).toContain("手写内容必须保留。");
-      expect(dailyContent).toContain("<!-- pickup:daily:start:2026-11-28 -->");
+      expect(dailyContent).toContain('data-pickup-daily="2026-11-28:start"');
       expect(
-        dailyContent.match(/<!-- pickup:daily:start:2026-11-28 -->/g),
+        dailyContent.match(/data-pickup-daily="2026-11-28:start"/g),
       ).toHaveLength(1);
     } finally {
       close();

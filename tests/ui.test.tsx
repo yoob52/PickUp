@@ -190,6 +190,8 @@ function createApi(overrides: Partial<PickupAPI> = {}): PickupAPI {
         vaultName: "",
         dailyFolder: "Daily",
         dailyFilenameFormat: "YYYY-MM-DD",
+        dailyFileMode: "perDate",
+        dailyFixedPath: "",
         todoSourcePath: "",
         todoTagFilter: "",
         autoWriteback: false,
