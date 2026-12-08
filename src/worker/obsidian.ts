@@ -526,19 +526,36 @@ export function mergeDailyMarkdownContent(
     end: `<!-- pickup:daily:end:${dayKey} -->`,
   };
   const lines = existingContent.split(/(?<=\n)/);
-  for (const { start, end } of [dailyMarkers(dayKey), legacy]) {
-    const first = lines.findIndex(
-      (line) => line.replace(/\r?\n$/, "") === start,
-    );
-    const last = lines.findIndex(
-      (line, index) => index > first && line.replace(/\r?\n$/, "") === end,
-    );
-    if (first !== -1 && last !== -1) {
-      const before = lines.slice(0, first).join("");
-      const after = lines.slice(last).join("").slice(end.length);
-      const gap = /^\r?\n[^\r\n]/.test(after) ? newline : "";
-      return { content: before + block + gap + after, updated: true };
+  const current = dailyMarkers(dayKey);
+  const targetMarkers = [current.start, current.end, legacy.start, legacy.end];
+  const boundaries = lines.flatMap((line, index) => {
+    const text = line.replace(/\r?\n$/, "");
+    return /^(?:<div hidden data-pickup-daily="\d{4}-\d{2}-\d{2}:(?:start|end)"><\/div>|<!-- pickup:daily:(?:start|end):\d{4}-\d{2}-\d{2} -->)$/.test(
+      text,
+    )
+      ? [{ text, index }]
+      : [];
+  });
+  const matching = boundaries.filter(({ text }) =>
+    targetMarkers.includes(text),
+  );
+  if (matching.length > 0) {
+    const [first, last] = matching;
+    if (
+      matching.length !== 2 ||
+      ![current, legacy].some(
+        ({ start, end }) => first.text === start && last.text === end,
+      ) ||
+      boundaries[boundaries.indexOf(first) + 1] !== last
+    ) {
+      throw DomainError.validation(
+        `Obsidian 笔记中的 ${dayKey} 总结边界不完整或重复，请修复后重试。原笔记未修改。`,
+      );
     }
+    const before = lines.slice(0, first.index).join("");
+    const after = lines.slice(last.index).join("").slice(last.text.length);
+    const gap = /^\r?\n[^\r\n]/.test(after) ? newline : "";
+    return { content: before + block + gap + after, updated: true };
   }
   const gap =
     !existingContent || /\r?\n\r?\n$/.test(existingContent)

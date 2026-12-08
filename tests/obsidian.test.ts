@@ -180,6 +180,29 @@ describe("Obsidian vault path safety & helpers", () => {
     expect(content).toBe(before + section.replace(/\n/g, "\r\n") + after);
     expect(content).not.toContain("<!--");
   });
+
+  it("refuses to replace a broken same-day block or cross another block's boundary", () => {
+    const dayKey = "2026-11-28";
+    const section = renderDailyMarkdownSection({
+      dayKey,
+      completedTasks: [],
+      unfinishedCount: 0,
+      currentTaskTitle: null,
+    });
+    const open = section.slice(0, section.lastIndexOf("\n"));
+    const end = section.slice(section.lastIndexOf("\n") + 1);
+    const manual = "## 手写复盘\n\n这行不得丢失。";
+    const anotherDay = section.replaceAll(dayKey, "2026-11-29");
+    for (const existing of [
+      `${open}\n\n${manual}\n`,
+      `${open}\n\n${manual}\n\n${section}\n`,
+      `${open}\n\n${manual}\n\n${anotherDay}\n\n${end}\n`,
+    ]) {
+      expect(() =>
+        mergeDailyMarkdownContent(existing, dayKey, section),
+      ).toThrow(/总结边界不完整或重复.*原笔记未修改/);
+    }
+  });
 });
 
 describe("createObsidianService (SQLite + Vault filesystem)", () => {
