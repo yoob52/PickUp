@@ -693,7 +693,7 @@ it("filters task rows by status from the task list tabs", async () => {
         items: [ended, cancelled],
         total: 2,
         offset: 0,
-        limit: 50,
+        limit: 20,
         hasMore: false,
       }),
     ),
@@ -742,7 +742,7 @@ it("filters task rows by status from the task list tabs", async () => {
   expect(visibleTitles()).toEqual([]);
 });
 
-it("groups ended tasks by local day without repeating a heading across pages", async () => {
+it("groups each ended page by local day, including a day split across two pages", async () => {
   const now = vi
     .spyOn(Date, "now")
     .mockReturnValue(new Date(2026, 0, 3, 12).getTime());
@@ -751,7 +751,7 @@ it("groups ended tasks by local day without repeating a heading across pages", a
       task({ id, title, status: "done", endedAt: endedAt.getTime() });
     const firstPage = [
       finished("today", "今天完成的任务", new Date(2026, 0, 3, 0, 5)),
-      ...Array.from({ length: 49 }, (_, index) =>
+      ...Array.from({ length: 19 }, (_, index) =>
         finished(
           `yesterday-${index}`,
           `昨天的任务 ${index + 1}`,
@@ -769,18 +769,18 @@ it("groups ended tasks by local day without repeating a heading across pages", a
       .mockResolvedValueOnce(
         ok({
           items: firstPage,
-          total: 53,
+          total: 23,
           offset: 0,
-          limit: 50,
+          limit: 20,
           hasMore: true,
         }),
       )
       .mockResolvedValueOnce(
         ok({
           items: secondPage,
-          total: 53,
-          offset: 50,
-          limit: 50,
+          total: 23,
+          offset: 20,
+          limit: 20,
           hasMore: false,
         }),
       );
@@ -797,28 +797,35 @@ it("groups ended tasks by local day without repeating a heading across pages", a
     expect(board.queryByRole("heading", { level: 4 })).not.toBeInTheDocument();
 
     fireEvent.click(board.getByRole("tab", { name: "已结束" }));
-    const more = await board.findByRole("button", { name: /加载更多/ });
+    const next = await board.findByRole("button", { name: "下一页" });
     const headings = () =>
       board
         .getAllByRole("heading", { level: 4 })
         .map((node) => node.textContent);
     expect(headings()).toEqual(["今天 · 1月3日", "昨天 · 1月2日"]);
+    expect(listTasks).toHaveBeenCalledWith({
+      statuses: ["done", "cancelled"],
+      offset: 0,
+      limit: 20,
+    });
 
-    fireEvent.click(more);
+    fireEvent.click(next);
     const continued = await board.findByText("昨天剩下的任务");
     expect(headings()).toEqual([
-      "今天 · 1月3日",
       "昨天 · 1月2日",
       "1月1日 周四",
       "2025年12月31日 周三",
     ]);
-    expect(continued.closest("article")?.previousElementSibling).toBe(
-      board.getByText("昨天的任务 49").closest("article"),
-    );
+    expect(
+      continued.closest("article")?.previousElementSibling,
+    ).toHaveTextContent("昨天 · 1月2日");
+    expect(
+      board.queryByText("昨天的任务 19", { exact: true }),
+    ).not.toBeInTheDocument();
     expect(listTasks).toHaveBeenLastCalledWith({
       statuses: ["done", "cancelled"],
-      offset: 50,
-      limit: 50,
+      offset: 20,
+      limit: 20,
     });
   } finally {
     now.mockRestore();

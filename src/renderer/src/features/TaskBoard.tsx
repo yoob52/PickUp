@@ -1,5 +1,12 @@
-import { Fragment, useMemo, useState } from "react";
-import { AlertTriangle, ArrowDownUp, ArrowUpRight, Play } from "lucide-react";
+import { Fragment, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowDownUp,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Play,
+} from "lucide-react";
 import type { Page, TaskSummary } from "../../../shared/contracts";
 import type { TaskStatus } from "../../../shared/task";
 import {
@@ -29,7 +36,7 @@ type Props = {
   onFilter: (filter: ListFilter) => void;
   onOpen: (task: TaskSummary) => void;
   onStart: (task: TaskSummary) => void;
-  onLoadMore: () => void;
+  onEndedPage: (page: number) => void;
 };
 
 const FILTERS: { id: ListFilter; label: string }[] = [
@@ -48,11 +55,12 @@ export function TaskBoard({
   onFilter,
   onOpen,
   onStart,
-  onLoadMore,
+  onEndedPage,
 }: Props) {
   const [sortMode, setSortMode] = useState<SortMode>("urgency");
   const [onlyUrgent, setOnlyUrgent] = useState(false);
   const now = useNowTick();
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const urgentStats = useMemo(() => {
     let overdue = 0;
@@ -98,7 +106,7 @@ export function TaskBoard({
   const meta =
     filter === "ended"
       ? ended
-        ? `${ended.items.length} / ${ended.total} 条已结束`
+        ? `${ended.total} 条已结束`
         : "正在读取已结束事项"
       : `${items.length} 条记录 / ${onlyUrgent ? "仅看紧急" : labelOf(filter)}`;
 
@@ -113,7 +121,9 @@ export function TaskBoard({
     <article className="task-board">
       <div className="section-head">
         <div>
-          <h3>所有线程</h3>
+          <h3 ref={headingRef} tabIndex={-1}>
+            所有线程
+          </h3>
           <span className="section-meta">{meta}</span>
         </div>
         <div className="board-controls">
@@ -183,7 +193,7 @@ export function TaskBoard({
           </div>
         </div>
       ) : null}
-      <div className="task-list">
+      <div className="task-list" aria-busy={filter === "ended" && endedLoading}>
         {items.length === 0 ? (
           <EmptyState>
             {endedLoading
@@ -221,12 +231,117 @@ export function TaskBoard({
           })
         )}
       </div>
-      {filter === "ended" && ended?.hasMore ? (
-        <button type="button" className="load-more" onClick={onLoadMore}>
-          加载更多（还有 {ended.total - ended.items.length} 条，不是全部）
-        </button>
+      {filter === "ended" && ended && ended.total > 0 ? (
+        <EndedPagination
+          result={ended}
+          busy={endedLoading}
+          onPage={(page) => {
+            onEndedPage(page);
+            headingRef.current?.focus({ preventScroll: true });
+            headingRef.current?.scrollIntoView?.({ block: "start" });
+          }}
+        />
       ) : null}
     </article>
+  );
+}
+
+function paginationPages(page: number, last: number): (number | null)[] {
+  if (last <= 7) return Array.from({ length: last }, (_, index) => index + 1);
+  const neighbors = [...new Set([1, page - 1, page, page + 1, last])].filter(
+    (number) => number >= 1 && number <= last,
+  );
+  const pages: (number | null)[] = [];
+  for (const [index, number] of neighbors.entries()) {
+    const gap = number - (neighbors[index - 1] ?? number);
+    if (gap === 2) pages.push(number - 1);
+    if (gap > 2) pages.push(null);
+    pages.push(number);
+  }
+  return pages;
+}
+
+function EndedPagination({
+  result,
+  busy,
+  onPage,
+}: {
+  result: Page<TaskSummary>;
+  busy: boolean;
+  onPage: (page: number) => void;
+}) {
+  const { items, offset, limit, total } = result;
+  const page = Math.floor(offset / limit) + 1;
+  const last = Math.ceil(total / limit);
+  return (
+    <nav className="ended-pagination" aria-label="已结束列表分页">
+      <div className="pagination-content">
+        <p className="pagination-range" role="status">
+          第{" "}
+          <strong>
+            {offset + 1}–{offset + items.length}
+          </strong>{" "}
+          条，共 {total} 条
+        </p>
+        <div className="pagination-links">
+          <button
+            type="button"
+            className="pagination-button pagination-step"
+            aria-label="上一页"
+            disabled={busy || page === 1}
+            onClick={() => onPage(page - 1)}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+            <span className="pagination-step-label">上一页</span>
+          </button>
+          <div className="pagination-numbers">
+            {paginationPages(page, last).map((number, index) =>
+              number === null ? (
+                <span
+                  className="pagination-ellipsis"
+                  aria-hidden="true"
+                  key={`ellipsis-${index}`}
+                >
+                  …
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  key={number}
+                  className="pagination-button"
+                  aria-label={`第 ${number} 页`}
+                  aria-current={number === page ? "page" : undefined}
+                  disabled={busy}
+                  onClick={() => {
+                    if (number !== page) onPage(number);
+                  }}
+                >
+                  {number}
+                </button>
+              ),
+            )}
+          </div>
+          <span className="pagination-indicator">
+            <span className="sr-only">
+              第 {page} 页，共 {last} 页
+            </span>
+            <span aria-hidden="true">
+              <strong>{page}</strong> / {last}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="pagination-button pagination-step"
+            aria-label="下一页"
+            disabled={busy || page === last}
+            onClick={() => onPage(page + 1)}
+          >
+            <span className="pagination-step-label">下一页</span>
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </nav>
   );
 }
 
