@@ -31,6 +31,11 @@ test("Settings confirms before clearing data and reloads a new local workspace",
     await expect(
       settings.getByRole("button", { name: "切换开机启动" }),
     ).toHaveAttribute("aria-pressed", "true");
+    await settings.getByText("高级：旧版配对空间", { exact: true }).click();
+    const address = settings.getByLabel("服务器地址");
+    const token = settings.getByLabel("注册令牌");
+    await address.fill("https://sync.example.test");
+    await token.fill("unsaved-example-value");
     await action.scrollIntoViewIfNeeded();
     await main.screenshot({
       path: join(screenshots, "clear-data-settings.png"),
@@ -40,6 +45,7 @@ test("Settings confirms before clearing data and reloads a new local workspace",
     await expect(
       confirmation.getByText(/同步服务器和其他设备上的数据不会被删除/),
     ).toBeVisible();
+    await token.evaluate((input) => input.focus());
     await expect(
       confirmation.getByRole("button", { name: "取消" }),
     ).toBeFocused();
@@ -49,6 +55,9 @@ test("Settings confirms before clearing data and reloads a new local workspace",
     });
     await confirmation.getByRole("button", { name: "取消" }).click();
     await expect(settings).toBeVisible();
+    await expect(action).toBeFocused();
+    await expect(address).toHaveValue("https://sync.example.test");
+    await expect(token).toHaveValue("unsaved-example-value");
     await expect(main.getByTitle(title, { exact: true })).toBeVisible();
     await action.click();
     await Promise.all([

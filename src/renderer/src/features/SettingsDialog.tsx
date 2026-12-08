@@ -18,9 +18,6 @@ type Props = {
 export function SettingsDialog(props: Props) {
   const [confirming, setConfirming] = useState(false);
 
-  if (confirming)
-    return <ClearLocalDataDialog onCancel={() => setConfirming(false)} />;
-
   const clearAction = (
     <div className="toggle-row clear-local-data-row">
       <div>
@@ -37,19 +34,34 @@ export function SettingsDialog(props: Props) {
     </div>
   );
 
-  if (window.pickup.host === "mobile")
-    return (
-      <Modal eyebrow="设置" title="本机设置" onClose={props.onClose}>
-        {clearAction}
-        <div className="modal-actions">
-          <Button kind="ghost" onClick={props.onClose}>
-            完成
-          </Button>
-        </div>
-      </Modal>
-    );
-
-  return <DesktopSettingsDialog {...props} clearAction={clearAction} />;
+  return (
+    <>
+      {window.pickup.host === "mobile" ? (
+        <Modal
+          eyebrow="设置"
+          title="本机设置"
+          onClose={props.onClose}
+          inactive={confirming}
+        >
+          {clearAction}
+          <div className="modal-actions">
+            <Button kind="ghost" onClick={props.onClose}>
+              完成
+            </Button>
+          </div>
+        </Modal>
+      ) : (
+        <DesktopSettingsDialog
+          {...props}
+          clearAction={clearAction}
+          inactive={confirming}
+        />
+      )}
+      {confirming ? (
+        <ClearLocalDataDialog onCancel={() => setConfirming(false)} />
+      ) : null}
+    </>
+  );
 }
 
 function ClearLocalDataDialog({ onCancel }: { onCancel: () => void }) {
@@ -81,6 +93,7 @@ function ClearLocalDataDialog({ onCancel }: { onCancel: () => void }) {
     <Modal
       eyebrow="设置 / 本机数据"
       title="清空历史数据和配置"
+      stacked
       onClose={() => {
         if (busy) return false;
         onCancel();
@@ -119,7 +132,8 @@ function DesktopSettingsDialog({
   onNotice,
   onIntegrationsChange,
   clearAction,
-}: Props & { clearAction: ReactNode }) {
+  inactive,
+}: Props & { clearAction: ReactNode; inactive: boolean }) {
   const [state, setState] = useState<PreferenceState | null>(null);
   const [desktop, setDesktop] = useState<DesktopState | null>(null);
   const [error, setError] = useState("");
@@ -176,7 +190,12 @@ function DesktopSettingsDialog({
   const values = state?.values;
 
   return (
-    <Modal eyebrow="设置" title="让入口安静。" onClose={onClose}>
+    <Modal
+      eyebrow="设置"
+      title="让入口安静。"
+      onClose={onClose}
+      inactive={inactive}
+    >
       {error ? (
         <p className="field-error" role="alert">
           {error}

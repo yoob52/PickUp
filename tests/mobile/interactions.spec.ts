@@ -198,6 +198,9 @@ test("mobile settings clears persistent local tasks after confirmation", async (
     page.getByRole("dialog", { name: "清空历史数据和配置" }),
   ).toBeVisible();
   await noOverflow(page);
+  await page.goBack();
+  await expect(page.getByRole("dialog", { name: "本机设置" })).toBeVisible();
+  await page.getByRole("button", { name: "清空历史数据和配置" }).tap();
   await Promise.all([
     page.waitForEvent("load"),
     page.getByRole("button", { name: "确认清空" }).tap(),

@@ -17,6 +17,7 @@ export function Modal({
   eyebrow,
   wide,
   stacked,
+  inactive,
   onClose,
   children,
   labelledBy,
@@ -25,6 +26,7 @@ export function Modal({
   eyebrow?: string;
   wide?: boolean;
   stacked?: boolean;
+  inactive?: boolean;
   onClose: () => void | boolean | Promise<void | boolean | undefined>;
   children: ReactNode;
   labelledBy?: string;
@@ -83,6 +85,7 @@ export function Modal({
       className={
         stacked ? "modal-backdrop open stacked" : "modal-backdrop open"
       }
+      inert={inactive}
       onKeyDown={onKeyDown}
     >
       <div
