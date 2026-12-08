@@ -1,4 +1,4 @@
-import { app, shell } from "electron";
+import { app, net, shell } from "electron";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -35,6 +35,7 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
           process.platform === "win32" && app.isPackaged
             ? "windows"
             : "browser",
+          net.fetch,
         );
         return {
           ok: true,
@@ -75,7 +76,7 @@ export function createDesktopUpdates(desktop: Pick<DesktopHost, "quit">) {
         } else {
           folder = await mkdtemp(join(app.getPath("temp"), "pickup-update-"));
           const path = join(folder, basename(new URL(installer.url).pathname));
-          const response = await fetch(installer.url, {
+          const response = await net.fetch(installer.url, {
             signal: AbortSignal.timeout(300000),
           });
           if (!response.ok || !response.body)

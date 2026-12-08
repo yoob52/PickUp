@@ -27,6 +27,11 @@ export type UpdateOffer = {
 };
 
 type Installer = { url: string; sha256: string };
+export type FetchRelease = (
+  url: string,
+  init: RequestInit,
+) => Promise<Response>;
+
 export type AvailableRelease = {
   offer: UpdateOffer;
   page: string;
@@ -47,8 +52,9 @@ function isNewer(version: string, currentVersion: string): boolean {
 export async function getAvailableRelease(
   current: string,
   platform: "windows" | "android" | "browser",
+  fetchRelease: FetchRelease = fetch,
 ): Promise<AvailableRelease | null> {
-  const response = await fetch(latestReleaseApi, {
+  const response = await fetchRelease(latestReleaseApi, {
     headers: { Accept: "application/vnd.github+json" },
     signal: AbortSignal.timeout(10000),
   });
