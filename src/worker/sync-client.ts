@@ -737,10 +737,19 @@ export class SyncClient {
     this.controller.abort();
     try {
       await this.inFlight?.catch(() => this.status());
-      clearUpgradeBackups();
       resetLocalStore(this.db);
       this.knownSeq = 0;
       this.handoff = null;
+      try {
+        clearUpgradeBackups();
+      } catch {
+        this.notify();
+        throw new DomainError(
+          "RESET_BACKUP_CLEANUP_FAILED",
+          "本机数据和配置已重置，但未能删除升级备份。请检查存储权限后重试。",
+          true,
+        );
+      }
     } finally {
       this.controller = new AbortController();
       this.configuring = false;

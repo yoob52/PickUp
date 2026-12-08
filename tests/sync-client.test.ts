@@ -98,6 +98,37 @@ async function relay() {
   return relay;
 }
 
+it("keeps upgrade backups if the SQLite reset rolls back", async () => {
+  const db = open();
+  const task = create(db);
+  db.exec(`
+    CREATE TRIGGER prevent_reset BEFORE DELETE ON tasks
+    BEGIN SELECT RAISE(ABORT, 'reset write failed'); END;
+  `);
+  const sync = client(db);
+  const clearBackups = vi.fn();
+  await expect(sync.clearLocalData(clearBackups)).rejects.toThrow(
+    "reset write failed",
+  );
+  expect(clearBackups).not.toHaveBeenCalled();
+  expect(db.prepare("SELECT id FROM tasks").all()).toEqual([{ id: task }]);
+});
+
+it("reports a backup cleanup failure after committing the local reset", async () => {
+  const db = open();
+  create(db);
+  const changed = vi.fn();
+  const sync = client(db, fetch, changed);
+  await expect(
+    sync.clearLocalData(() => {
+      expect(db.prepare("SELECT id FROM tasks").all()).toEqual([]);
+      throw new Error("backup could not be removed");
+    }),
+  ).rejects.toMatchObject({ code: "RESET_BACKUP_CLEANUP_FAILED" });
+  expect(db.prepare("SELECT id FROM tasks").all()).toEqual([]);
+  expect(changed).toHaveBeenCalledOnce();
+});
+
 it.each([false, true])(
   "clears local state only, including pending uploads and credentials (WASM: %s)",
   async (wasm) => {

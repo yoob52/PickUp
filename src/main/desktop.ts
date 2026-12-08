@@ -726,7 +726,7 @@ export function createDesktop(options: Options): DesktopHost {
         { kind: "clearLocalData" },
         { timeoutMs: 120_000 },
       );
-      if (!result.ok) {
+      if (!result.ok && result.code !== "RESET_BACKUP_CLEANUP_FAILED") {
         if (previousLogin && result.code !== "OUTCOME_UNKNOWN")
           applyLoginItem(true);
         return result;
@@ -748,7 +748,7 @@ export function createDesktop(options: Options): DesktopHost {
       } catch {
         console.error("reset-widget-recreation-failed");
       }
-      if (main && !main.isDestroyed()) main.webContents.reload();
+      if (result.ok && main && !main.isDestroyed()) main.webContents.reload();
       return result;
     } finally {
       clearingLocalData = false;
