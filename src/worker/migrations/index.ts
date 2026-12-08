@@ -11,6 +11,7 @@ import integrationsAndObsidian from "./010.sql?raw";
 import priorityAndEta from "./011.sql?raw";
 import obsidianDailyFileMode from "./012.sql?raw";
 import aiConfig from "./013.sql?raw";
+import aiResponsesFormat from "./014.sql?raw";
 
 /**
  * 按序迁移列表：版本号 = 数组下标 + 1，与 PRAGMA user_version 对应。
@@ -30,6 +31,7 @@ export const MIGRATIONS: readonly { version: number; sql: string }[] = [
   { version: 11, sql: priorityAndEta },
   { version: 12, sql: obsidianDailyFileMode },
   { version: 13, sql: aiConfig },
+  { version: 14, sql: aiResponsesFormat },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

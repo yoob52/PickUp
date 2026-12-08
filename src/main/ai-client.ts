@@ -63,6 +63,25 @@ export function buildChatRequest(req: ChatRequest): {
         },
       };
     }
+    case "openaiResponses": {
+      if (req.apiKey) headers.authorization = `Bearer ${req.apiKey}`;
+      // 推理模型不接受 temperature，Responses 请求不传该参数。
+      return {
+        url: base.endsWith("/responses") ? base : `${base}/responses`,
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: req.model,
+            instructions: req.system,
+            input: req.user,
+            max_output_tokens: req.maxTokens,
+            store: false,
+            stream: false,
+          }),
+        },
+      };
+    }
     case "anthropic": {
       if (req.apiKey) headers["x-api-key"] = req.apiKey;
       headers["anthropic-version"] = ANTHROPIC_VERSION;
@@ -123,8 +142,12 @@ export function buildModelsRequest(req: ModelsRequest): {
 } {
   const headers: Record<string, string> = {};
   switch (req.apiFormat) {
-    case "openai": {
-      const base = trimSlash(req.baseUrl).replace(/\/chat\/completions$/, "");
+    case "openai":
+    case "openaiResponses": {
+      const base = trimSlash(req.baseUrl).replace(
+        /\/(?:chat\/completions|responses)$/,
+        "",
+      );
       if (req.apiKey) headers.authorization = `Bearer ${req.apiKey}`;
       return { url: `${base}/models`, init: { method: "GET", headers } };
     }
@@ -221,6 +244,16 @@ export function parseChatResponse(
     if (!Array.isArray(data?.choices)) return null;
     const content = data.choices[0]?.message?.content;
     text = typeof content === "string" ? content : joinText(content);
+  } else if (format === "openaiResponses") {
+    if (!Array.isArray(data?.output)) return null;
+    text = (data.output as Array<Record<string, any>>)
+      .filter((item) => item?.type === "message" && Array.isArray(item.content))
+      .flatMap((item) => item.content as TextPart[])
+      .filter(
+        (part) => part?.type === "output_text" && typeof part.text === "string",
+      )
+      .map((part) => part.text as string)
+      .join("");
   } else if (format === "anthropic") {
     if (!Array.isArray(data?.content)) return null;
     text = joinText(data.content);
@@ -318,6 +351,15 @@ export async function chat(
     );
   const text = body === null ? null : parseChatResponse(req.apiFormat, body);
   if (text === null) throw new AiRequestError(FORMAT_MISMATCH, false);
+  const responseStatus =
+    req.apiFormat === "openaiResponses"
+      ? (body as { status?: unknown }).status
+      : undefined;
+  if (text === "" && responseStatus === "incomplete")
+    throw new AiRequestError(
+      "模型在输出正文前用完了长度上限，请换用其他模型后重试。",
+      false,
+    );
   return text;
 }
 

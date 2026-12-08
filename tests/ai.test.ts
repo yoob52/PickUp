@@ -28,6 +28,7 @@ import type { TaskSummary } from "../src/shared/contracts";
 import type { WorkerRequest } from "../src/shared/worker-protocol";
 import { createAiService } from "../src/worker/ai";
 import { migrateSchema } from "../src/worker/migrate";
+import { MIGRATIONS } from "../src/worker/migrations";
 import type { SqliteDatabase } from "../src/worker/sqlite";
 
 const base: ChatRequest = {
@@ -91,6 +92,53 @@ describe("AI 接口格式适配", () => {
       url: "http://localhost:11434/v1/chat/completions",
       init: { headers: { "content-type": "application/json" } },
     });
+  });
+
+  it("builds OpenAI Responses requests without temperature", () => {
+    const { url, init } = buildChatRequest({
+      ...base,
+      apiFormat: "openaiResponses",
+      baseUrl: "https://api.openai.com/v1/",
+    });
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    expect((init.headers as Record<string, string>).authorization).toBe(
+      "Bearer sk-secret-1234",
+    );
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: "deepseek-chat",
+      instructions: "sys",
+      input: "hello",
+      max_output_tokens: 100,
+      store: false,
+      stream: false,
+    });
+    expect(
+      buildChatRequest({
+        ...base,
+        apiFormat: "openaiResponses",
+        baseUrl: "https://gw.example/v1/responses",
+      }).url,
+    ).toBe("https://gw.example/v1/responses");
+    expect(
+      buildModelsRequest({
+        apiFormat: "openaiResponses",
+        baseUrl: "https://gw.example/v1/responses",
+        apiKey: "",
+      }).url,
+    ).toBe("https://gw.example/v1/models");
+  });
+
+  it("reports a Responses reply cut off before any text", async () => {
+    const fetchImpl = vi.fn(async () =>
+      json(200, {
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        output: [{ type: "reasoning", summary: [] }],
+      }),
+    );
+    await expect(
+      chat(fetchImpl, { ...base, apiFormat: "openaiResponses" }),
+    ).rejects.toThrow("长度上限");
   });
 
   it("builds Anthropic Messages requests with or without a version segment", () => {
@@ -168,6 +216,23 @@ describe("AI 接口格式适配", () => {
         ],
       }),
     ).toBe("昨天\n· A");
+    expect(
+      parseChatResponse("openaiResponses", {
+        status: "completed",
+        output: [
+          { type: "reasoning", summary: [] },
+          {
+            type: "message",
+            role: "assistant",
+            content: [
+              { type: "output_text", text: "昨天\n" },
+              { type: "output_text", text: "· A" },
+            ],
+          },
+        ],
+      }),
+    ).toBe("昨天\n· A");
+    expect(parseChatResponse("openaiResponses", { choices: [] })).toBeNull();
     expect(parseChatResponse("openai", { choices: [] })).toBe("");
     expect(parseChatResponse("openai", { ok: true })).toBeNull();
     expect(parseChatResponse("anthropic", { choices: [] })).toBeNull();
@@ -456,6 +521,38 @@ describe("AI 配置与 IPC 处理", () => {
     expect(cleared).toMatchObject({
       config: { hasKey: false, keyHint: "", configured: false },
     });
+    raw.close();
+  });
+
+  it("keeps the saved config when upgrading from schema 13 and accepts Responses", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pickup-ai-"));
+    dirs.push(dir);
+    const raw = new Database(path.join(dir, "test.sqlite"));
+    const db = raw as unknown as SqliteDatabase;
+    migrateSchema(db);
+    raw.exec("DROP TABLE ai_config");
+    raw.exec(MIGRATIONS[12]!.sql);
+    raw.exec("PRAGMA user_version = 13");
+    raw.exec(
+      "UPDATE ai_config SET enabled = 1, provider = 'openai', base_url = 'https://api.openai.com/v1', model = 'gpt-4o-mini', key_enc = 'enc', key_hint = 'sk-••••1234'",
+    );
+    migrateSchema(db);
+    const service = createAiService(db);
+    expect(service.handle({ action: "getConfig" })).toMatchObject({
+      config: {
+        enabled: true,
+        provider: "openai",
+        apiFormat: "openai",
+        model: "gpt-4o-mini",
+        hasKey: true,
+      },
+    });
+    expect(
+      service.handle({
+        action: "saveConfig",
+        patch: { apiFormat: "openaiResponses" },
+      }),
+    ).toMatchObject({ config: { apiFormat: "openaiResponses", hasKey: true } });
     raw.close();
   });
 
