@@ -39,6 +39,7 @@ import type {
   ObsidianReply,
   WorkerObsidianRequest,
 } from "./obsidian-contracts";
+import type { WorkerAiReply, WorkerAiRequest } from "./ai-contracts";
 
 /** main → worker 的固定命令集合；worker 串行处理。 */
 export type WorkerRequest =
@@ -46,6 +47,7 @@ export type WorkerRequest =
   | { kind: "notion"; payload: WorkerNotionRequest }
   | { kind: "obsidian"; payload: WorkerObsidianRequest }
   | { kind: "getNotionEncryptedToken" }
+  | { kind: "ai"; payload: WorkerAiRequest }
   | { kind: "pairWithPayload"; payload: string }
   | { kind: "setSyncForeground"; visible: boolean }
   | { kind: "enableSync"; input: EnableSyncInput }
@@ -82,6 +84,7 @@ export type WorkerReplyValue =
   | AccountReply
   | NotionReply
   | ObsidianReply
+  | WorkerAiReply
   | SyncStatus
   | string
   | WorkspaceSnapshot

@@ -20,6 +20,7 @@ const api: PickupAPI = {
   account: (input) => ipcRenderer.invoke("pickup:account", input),
   notion: (input) => ipcRenderer.invoke("pickup:notion", input),
   obsidian: (input) => ipcRenderer.invoke("pickup:obsidian", input),
+  ai: (input) => ipcRenderer.invoke("pickup:ai", input),
   pairWithPayload: (payload) =>
     ipcRenderer.invoke("pickup:pairWithPayload", payload),
   enableSync: (input) => ipcRenderer.invoke("pickup:enableSync", input),

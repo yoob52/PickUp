@@ -84,6 +84,13 @@ function start(): void {
             revision,
           };
           break;
+        case "ai":
+          result = {
+            ok: true,
+            value: store.ai.handle(request.payload),
+            revision,
+          };
+          break;
         case "notion": {
           const reply = await store.notion.handle(request.payload);
           const nextRevision = store.revision();

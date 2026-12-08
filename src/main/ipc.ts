@@ -4,6 +4,7 @@ import {
   clipboard,
   dialog,
   ipcMain,
+  net,
   type IpcMainInvokeEvent,
 } from "electron";
 import { z, type ZodType } from "zod";
@@ -29,11 +30,9 @@ import {
   type ObsidianReply,
   type WorkerObsidianRequest,
 } from "../shared/obsidian-contracts";
-import {
-  decryptNotionToken,
-  encryptNotionToken,
-  maskNotionToken,
-} from "./notion-secret";
+import { decryptSecret, encryptSecret, maskSecret } from "./local-secret";
+import { aiInputSchema, type AiReply } from "../shared/ai-contracts";
+import { handleAi } from "./ai";
 
 const noInput = z.undefined();
 type IpcEntry = Omit<Registered, "run"> & {
@@ -189,8 +188,8 @@ export function registerIpcHandlers(
 
       if (input.action === "saveConfig" && input.token !== undefined) {
         try {
-          payload.encryptedToken = encryptNotionToken(input.token);
-          payload.tokenHint = maskNotionToken(input.token);
+          payload.encryptedToken = encryptSecret(input.token, "Notion Token");
+          payload.tokenHint = maskSecret(input.token);
         } catch {
           return {
             ok: false,
@@ -223,7 +222,7 @@ export function registerIpcHandlers(
           });
           if (!encResult.ok) return encResult;
           try {
-            payload.plainToken = decryptNotionToken(encResult.value);
+            payload.plainToken = decryptSecret(encResult.value, "Notion Token");
           } catch (error) {
             return {
               ok: false,
@@ -298,6 +297,26 @@ export function registerIpcHandlers(
         notifyStateChanged(result.revision);
       }
       return result;
+    },
+  );
+  register(
+    "pickup:ai",
+    aiInputSchema,
+    false,
+    async (client, input): Promise<Result<AiReply>> => {
+      if (input.action !== "copyStandup")
+        return handleAi(client, input, (url, init) => net.fetch(url, init));
+      try {
+        clipboard.writeText(input.text);
+        return { ok: true, value: { action: "copyStandup" }, revision: 0 };
+      } catch {
+        return {
+          ok: false,
+          code: "SYSTEM_SETTING_ERROR",
+          message: "无法写入剪贴板，请稍后重试。",
+          retryable: true,
+        };
+      }
     },
   );
   register("pickup:getDesktopState", noInput, false, () =>

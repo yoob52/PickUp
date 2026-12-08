@@ -211,6 +211,27 @@ function createApi(overrides: Partial<PickupAPI> = {}): PickupAPI {
       }
       return ok({ action: "getConfig", config }, 0);
     }),
+    ai: vi.fn().mockResolvedValue(
+      ok(
+        {
+          action: "getConfig",
+          config: {
+            enabled: false,
+            configured: false,
+            provider: "deepseek",
+            apiFormat: "openai",
+            baseUrl: "https://api.deepseek.com/v1",
+            model: "deepseek-chat",
+            hasKey: false,
+            keyHint: "",
+            reportStyle: "zhStandup",
+            autoGenerate: false,
+            updatedAt: 0,
+          },
+        },
+        0,
+      ),
+    ),
     onStateChanged: () => () => {},
     onDayInvalidated: () => () => {},
     onCaptureShown: () => () => {},
@@ -1470,4 +1491,86 @@ it("resurfaces a check-back set further out than the longest timer delay", async
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("generates an editable standup in the daily review and copies the edited text", async () => {
+  const done = task({
+    id: "abababab-abab-abab-abab-abababababab",
+    title: "发布 PickUp 1.4.0",
+    status: "done",
+  });
+  const config = {
+    enabled: true,
+    configured: true,
+    provider: "deepseek",
+    apiFormat: "openai",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    hasKey: true,
+    keyHint: "sk-a••••3f9a",
+    reportStyle: "zhStandup",
+    autoGenerate: false,
+    updatedAt: 1,
+  };
+  const ai = vi.fn().mockImplementation(async (input: { action: string }) => {
+    if (input.action === "generateStandup")
+      return ok({
+        action: "generateStandup",
+        standup: {
+          text: "昨天\n· 发布 PickUp 1.4.0",
+          model: "deepseek-chat",
+          latencyMs: 2800,
+          generatedAt: Date.now(),
+          dayKey: "2026-12-08",
+          completedCount: 1,
+          unfinishedCount: 0,
+        },
+      });
+    if (input.action === "copyStandup") return ok({ action: "copyStandup" });
+    return ok({ action: "getConfig", config }, 0);
+  });
+  window.pickup = createApi({
+    ai,
+    getDailyReview: vi.fn().mockResolvedValue(
+      ok({
+        dayKey: "2026-12-08",
+        startUtc: 1,
+        endUtc: 2,
+        currentTask: null,
+        completedToday: {
+          items: [done],
+          total: 1,
+          offset: 0,
+          limit: 50,
+          hasMore: false,
+        },
+        unfinished: [],
+        counts: emptyWorkspaceSnapshot().counts,
+        nextUp: null,
+        nextUpVersion: 0,
+      }),
+    ),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "今日收尾" }));
+  const dialog = await screen.findByRole("dialog", { name: "把今天收好。" });
+  expect(
+    await within(dialog).findByText(/将发送今天 1 项已完成、\s*0 项未完成事项/),
+  ).toBeInTheDocument();
+  expect(ai).not.toHaveBeenCalledWith({ action: "generateStandup" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "生成汇报" }));
+  const text = await within(dialog).findByRole("textbox", {
+    name: "站会汇报内容",
+  });
+  expect(text).toHaveValue("昨天\n· 发布 PickUp 1.4.0");
+  fireEvent.change(text, {
+    target: { value: "昨天\n· 发布 1.4.0 三端安装包" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "复制" }));
+  await waitFor(() =>
+    expect(ai).toHaveBeenCalledWith({
+      action: "copyStandup",
+      text: "昨天\n· 发布 1.4.0 三端安装包",
+    }),
+  );
 });

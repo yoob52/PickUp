@@ -13,6 +13,7 @@ import { migrateSchema, migrationSource, schemaVersion } from "./migrate";
 import { createQueries } from "./queries";
 import { createNotionService } from "./notion";
 import { createObsidianService } from "./obsidian";
+import { createAiService } from "./ai";
 import { SyncClient } from "./sync-client";
 
 type SqliteDatabase = Database.Database;
@@ -155,6 +156,7 @@ export function openStore(
       ...commands,
       notion,
       obsidian,
+      ai: createAiService(db),
       sqliteVersion,
       schemaVersion: SCHEMA_VERSION,
       backupPath,

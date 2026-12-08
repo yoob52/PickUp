@@ -94,6 +94,8 @@ export const obsidianInputSchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("exportDailyReview"),
       includeBreakpoints: z.boolean().default(true),
+      /** 今日收尾里生成并经用户确认的站会汇报正文。 */
+      standup: z.string().trim().max(8000).optional(),
     })
     .strict(),
   z

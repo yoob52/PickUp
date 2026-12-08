@@ -427,6 +427,36 @@ function dailyMarkers(dayKey: string) {
   };
 }
 
+/** 取出笔记当天区块里已写入的站会汇报，便于再次写入时保留。 */
+export function existingDailyStandup(
+  content: string | null,
+  dayKey: string,
+): string | undefined {
+  if (!content) return undefined;
+  const lines = content.split(/\r?\n/);
+  const markers = dailyMarkers(dayKey);
+  const legacyStart = `<!-- pickup:daily:start:${dayKey} -->`;
+  const legacyEnd = `<!-- pickup:daily:end:${dayKey} -->`;
+  const start = lines.findIndex(
+    (line) => line === markers.start || line === legacyStart,
+  );
+  if (start < 0) return undefined;
+  const end = lines.findIndex(
+    (line, index) =>
+      index > start && (line === markers.end || line === legacyEnd),
+  );
+  if (end < 0) return undefined;
+  const section = lines.slice(start + 1, end);
+  const heading = section.indexOf("### 明日站会");
+  if (heading < 0) return undefined;
+  const body: string[] = [];
+  for (const line of section.slice(heading + 1)) {
+    if (line.startsWith("### ")) break;
+    body.push(line);
+  }
+  return body.join("\n").trim() || undefined;
+}
+
 function markdownText(value: string): string {
   return value.replace(/[\\`*_{}\[\]#<>~%!=|&]/g, "\\$&");
 }
@@ -481,6 +511,7 @@ export function renderDailyMarkdownSection(params: {
   unfinishedCount: number;
   currentTaskTitle: string | null;
   breakpointsByTask?: ReadonlyMap<string, BreakpointRecord[]>;
+  standup?: string;
 }): string {
   const { start, end } = dailyMarkers(params.dayKey);
   const title = params.showDate ? `每日总结 · ${params.dayKey}` : "每日总结";
@@ -493,6 +524,13 @@ export function renderDailyMarkdownSection(params: {
   ];
   if (params.currentTaskTitle) {
     lines.push("", `**当前进行**：${markdownLine(params.currentTaskTitle)}`);
+  }
+  const standup = params.standup?.trim();
+  if (standup) {
+    lines.push("", "### 明日站会", "");
+    for (const line of standup.split(/\r?\n/)) {
+      lines.push(line.trimEnd().replace(/^(\s*)([#<])/, "$1\\$2"));
+    }
   }
   lines.push("", "### 已完成事项", "");
   if (params.completedTasks.length === 0) {
@@ -952,6 +990,9 @@ export function createObsidianService(
             hasMore = nextPage.completedToday.hasMore;
           }
 
+          const existingContent = fs.existsSync(fullPath)
+            ? fs.readFileSync(fullPath, "utf8")
+            : null;
           const section = renderDailyMarkdownSection({
             dayKey: dayRange.dayKey,
             showDate:
@@ -960,6 +1001,9 @@ export function createObsidianService(
             completedTasks,
             unfinishedCount: firstReview.counts.unfinished,
             currentTaskTitle: firstReview.currentTask?.title ?? null,
+            standup:
+              input.standup ??
+              existingDailyStandup(existingContent, dayRange.dayKey),
             breakpointsByTask: input.includeBreakpoints
               ? new Map(
                   completedTasks
@@ -969,9 +1013,6 @@ export function createObsidianService(
               : undefined,
           });
 
-          const existingContent = fs.existsSync(fullPath)
-            ? fs.readFileSync(fullPath, "utf8")
-            : null;
           const merged = mergeDailyMarkdownContent(
             existingContent,
             dayRange.dayKey,

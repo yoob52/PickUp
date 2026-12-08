@@ -15,7 +15,7 @@
 
 本文件用于工程初始化、模块开发和测试设计。PRD 决定产品规则；本文件决定实现边界。若原型行为与 PRD 不一致，以 PRD 为准。Windows 11 x64、小范围试用、手动更新是本稿采用的工程默认值，并非用户已逐项确认的产品承诺。框架相关官方资料见第 19 节。
 
-实际实现范围、锁定版本和验证结果分别见 [ENGINEERING.md](ENGINEERING.md)、[VALIDATION.md](VALIDATION.md) 与 [ACCEPTANCE-TRACKING.md](ACCEPTANCE-TRACKING.md)。搜索、AI、用户导出尚未交付；移动宿主、离线合并与桌面加密同步的增量见工程说明与 21.14–21.15 节。
+实际实现范围、锁定版本和验证结果分别见 [ENGINEERING.md](ENGINEERING.md)、[VALIDATION.md](VALIDATION.md) 与 [ACCEPTANCE-TRACKING.md](ACCEPTANCE-TRACKING.md)。搜索、用户导出尚未交付；桌面端可选的 AI 站会汇报见 21.18 节；移动宿主、离线合并与桌面加密同步的增量见工程说明与 21.14–21.15 节。
 
 ## 目录
 
@@ -713,3 +713,12 @@ rootKey 仅存在本机数据库和明确请求的桌面配对载荷中；服务
 固定账户动作穿过同一类型契约/IPC registry，在 worker 执行密码学与网络。schema 7 的会话及待确认恢复码仅保存在本机，使用既有配置提交函数；不得作为领域变更发送。登录会合并已有本地事件，退出只删除本机配置并撤销当前会话，不清任务。密码恢复保持 rootKey 不变并撤销全部会话；旧配对码不因此撤销。
 
 扫码登录与配对码不同：桌面临时 ECDH 私钥不落盘，服务端创建 2 分钟槽位，私有轮询凭据不进入二维码。手机校验二维码来源，用户确认后向桌面公钥加密独立会话和 rootKey。服务端只存密文，授权提交和消费均单次。桌面轮询仅在可见界面进行；移动同步仍完全遵守 PR9 的可见性限制。空间变更的 quota 与幂等写入在同一事务内检查。
+
+### 21.18 桌面 AI 助手与站会汇报
+
+AI 默认关闭，仅桌面端提供（移动端 `ai` 返回 unsupported）。配置存于 schema 13 的 `ai_config` 单行表，只属于本机、不进同步队列；API Key 由 main 用 `safeStorage` 加密后以密文交给 worker 保存，与 Notion Token 共用 `src/main/local-secret.ts`。接口地址须为 https（本机回环地址可用 http）；保存的密钥只属于保存时的服务主机，改到其他主机会清除密钥。
+
+`pickup:ai` 的测试连接与生成汇报在 main 进程执行：从 worker 读取配置和当天收尾数据，在 main 解密密钥，通过 Electron `net.fetch`（遵循系统代理）发出单次请求，不自动重试，超时 60 秒。renderer CSP 仍为 `connect-src 'self'`，不直接访问外部 AI 服务。
+
+请求适配三种接口格式：OpenAI 兼容 Chat Completions（DeepSeek、通义千问、Kimi、OpenAI、本机 Ollama 及自定义服务）、Anthropic Messages、Google Gemini `generateContent`。提示词只包含当天已完成和未完成事项的标题、备注、最近断点和等待原因，不含 Obsidian 笔记或任务 ID；生成结果可在今日收尾中编辑、复制，写入 Obsidian 时附在当天区块的「明日站会」小节。剪贴板写入由 main 完成，因为 renderer 的权限请求一律拒绝。
+

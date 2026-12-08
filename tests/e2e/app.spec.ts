@@ -18,6 +18,7 @@ declare global {
 
 const EXPECTED_BRIDGE_METHODS = [
   "account",
+  "ai",
   "applyUpdate",
   "cancelTask",
   "checkForUpdate",

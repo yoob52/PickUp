@@ -1,5 +1,11 @@
 # PickUp 验证记录
 
+## 2026-12-08 · 桌面 AI 助手与站会汇报
+
+设置 → 内置集成新增「AI 助手」（默认关闭）：可选 DeepSeek、通义千问、Kimi、OpenAI、Anthropic、Gemini、本机 Ollama 或自定义服务，接口格式支持 OpenAI 兼容、Anthropic Messages 和 Gemini。今日收尾新增「明日站会汇报」：点击生成前写明发送范围，生成后可编辑、复制、重新生成，并可随 Obsidian 每日笔记一起写入。移动端暂不提供 AI。
+
+单元测试覆盖三种格式的请求地址、鉴权头和请求体、回复解析（含推理段落过滤）、HTTP/网络/超时错误且错误信息不含密钥、提示词内容范围、配置持久化与密钥只以密文保存、IPC 地址校验，以及今日收尾的生成、编辑和复制。本轮未连接真实的 AI 服务商。
+
 ## 2026-12-08 · 1.4.0 发版准备
 
 - 包含 [#34](https://github.com/yoob52/PickUp/pull/34) 已结束列表显示完成/取消时间、[#35](https://github.com/yoob52/PickUp/pull/35) Obsidian 每日收尾导出优化（可选固定文件、断点历史与整洁格式）、[#36](https://github.com/yoob52/PickUp/pull/36) 应用内更新下载进度、[#37](https://github.com/yoob52/PickUp/pull/37) 已结束列表按日期分隔和 [#38](https://github.com/yoob52/PickUp/pull/38) 已结束列表每页 20 条的页码分页。

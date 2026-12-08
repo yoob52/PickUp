@@ -73,6 +73,7 @@ export function createMobileAPI(
     account: (input) => invoke("account", input),
     notion: unsupported,
     obsidian: unsupported,
+    ai: unsupported,
     enableSync: unsupported,
     pairWithPayload: (payload) => invoke("pairWithPayload", payload),
     disableSync: () => invoke("disableSync"),
