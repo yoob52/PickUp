@@ -208,6 +208,16 @@ export async function chat(
       response.status === 429 || response.status >= 500,
     );
   }
+  const blockReason =
+    req.apiFormat === "gemini"
+      ? (body as { promptFeedback?: { blockReason?: unknown } } | null)
+          ?.promptFeedback?.blockReason
+      : undefined;
+  if (typeof blockReason === "string")
+    throw new AiRequestError(
+      `Gemini 拒绝了这次请求（${blockReason}），请调整任务内容后重试。`,
+      false,
+    );
   const text = body === null ? null : parseChatResponse(req.apiFormat, body);
   if (text === null)
     throw new AiRequestError(

@@ -206,6 +206,16 @@ describe("AI 接口格式适配", () => {
         20,
       ),
     ).rejects.toThrow("秒内没有响应");
+
+    await expect(
+      chat(async () => json(200, { ok: true }), base),
+    ).rejects.toThrow("不是所选接口格式");
+    await expect(
+      chat(
+        async () => json(200, { promptFeedback: { blockReason: "SAFETY" } }),
+        { ...base, apiFormat: "gemini", baseUrl: "https://g.example" },
+      ),
+    ).rejects.toThrow("Gemini 拒绝了这次请求（SAFETY）");
   });
 });
 
