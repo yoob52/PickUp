@@ -22,6 +22,14 @@ export class AiRequestError extends Error {
   }
 }
 
+/** Responses 标记为 incomplete：请求已被接受，但回复被截断。 */
+export class AiIncompleteError extends AiRequestError {
+  constructor() {
+    super("模型回复被长度上限截断，请换用其他模型后重试。", false);
+    this.name = "AiIncompleteError";
+  }
+}
+
 const ANTHROPIC_VERSION = "2023-06-01";
 
 function trimSlash(url: string): string {
@@ -356,15 +364,19 @@ export async function chat(
     );
   const text = body === null ? null : parseChatResponse(req.apiFormat, body);
   if (text === null) throw new AiRequestError(FORMAT_MISMATCH, false);
-  const responseStatus =
-    req.apiFormat === "openaiResponses"
-      ? (body as { status?: unknown }).status
-      : undefined;
-  if (text === "" && responseStatus === "incomplete")
-    throw new AiRequestError(
-      "模型在输出正文前用完了长度上限，请换用其他模型后重试。",
-      false,
-    );
+  if (req.apiFormat === "openaiResponses") {
+    const status = (body as { status?: unknown }).status;
+    if (status === "failed") {
+      const detail = providerDetail(body, req.apiKey);
+      throw new AiRequestError(
+        detail
+          ? `AI 服务未能完成回复：${detail}`
+          : "AI 服务未能完成回复，请稍后重试。",
+        true,
+      );
+    }
+    if (status === "incomplete") throw new AiIncompleteError();
+  }
   return text;
 }
 

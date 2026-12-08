@@ -10,7 +10,13 @@ import {
 import { buildStandupPrompt } from "../shared/ai-standup";
 import { localDayRangeUtc } from "../shared/local-date";
 import type { StoreSender } from "../shared/api-registry";
-import { AiRequestError, chat, listModels, type FetchLike } from "./ai-client";
+import {
+  AiIncompleteError,
+  AiRequestError,
+  chat,
+  listModels,
+  type FetchLike,
+} from "./ai-client";
 import { decryptSecret, encryptSecret, maskSecret } from "./local-secret";
 
 const KEY_LABEL = "AI API Key";
@@ -137,7 +143,8 @@ export async function handleAi(
         maxTokens: 32,
       });
     } catch (error) {
-      return fromRequestError(error);
+      // 推理模型可能在 32 个 token 内只完成推理；请求已被接受即视为连通。
+      if (!(error instanceof AiIncompleteError)) return fromRequestError(error);
     }
     return {
       ok: true,

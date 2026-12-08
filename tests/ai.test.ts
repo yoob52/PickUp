@@ -15,6 +15,7 @@ vi.mock("electron", () => ({
 import {
   AiRequestError,
   buildChatRequest,
+  AiIncompleteError,
   chat,
   parseChatResponse,
   buildModelsRequest,
@@ -133,6 +134,40 @@ describe("AI 接口格式适配", () => {
         apiKey: "",
       }).url,
     ).toBe("https://gw.example/v1/models");
+  });
+
+  it("rejects truncated or failed Responses replies", async () => {
+    const reply = (body: unknown) => vi.fn(async () => json(200, body));
+    const message = (text: string) => ({
+      type: "message",
+      content: [{ type: "output_text", text }],
+    });
+    await expect(
+      chat(
+        reply({
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [message("昨天\n· 发")],
+        }),
+        { ...base, apiFormat: "openaiResponses" },
+      ),
+    ).rejects.toBeInstanceOf(AiIncompleteError);
+    await expect(
+      chat(
+        reply({
+          status: "failed",
+          error: { message: "server_error sk-secret-1234" },
+          output: [],
+        }),
+        { ...base, apiFormat: "openaiResponses" },
+      ),
+    ).rejects.toThrow("AI 服务未能完成回复：server_error ***");
+    await expect(
+      chat(reply({ status: "completed", output: [message("OK")] }), {
+        ...base,
+        apiFormat: "openaiResponses",
+      }),
+    ).resolves.toBe("OK");
   });
 
   it("reports a Responses reply cut off before any text", async () => {
