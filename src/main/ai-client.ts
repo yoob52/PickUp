@@ -111,6 +111,87 @@ export function buildChatRequest(req: ChatRequest): {
   }
 }
 
+export type ModelsRequest = Pick<
+  ChatRequest,
+  "apiFormat" | "baseUrl" | "apiKey"
+>;
+
+/** 模型列表与对话使用同一接口地址约定；地址填成完整对话路径时先去掉该路径。 */
+export function buildModelsRequest(req: ModelsRequest): {
+  url: string;
+  init: RequestInit;
+} {
+  const headers: Record<string, string> = {};
+  switch (req.apiFormat) {
+    case "openai": {
+      const base = trimSlash(req.baseUrl).replace(/\/chat\/completions$/, "");
+      if (req.apiKey) headers.authorization = `Bearer ${req.apiKey}`;
+      return { url: `${base}/models`, init: { method: "GET", headers } };
+    }
+    case "anthropic": {
+      const base = trimSlash(req.baseUrl).replace(/\/messages$/, "");
+      if (req.apiKey) headers["x-api-key"] = req.apiKey;
+      headers["anthropic-version"] = ANTHROPIC_VERSION;
+      const root = /\/v\d+$/.test(base) ? base : `${base}/v1`;
+      return {
+        url: `${root}/models?limit=1000`,
+        init: { method: "GET", headers },
+      };
+    }
+    case "gemini": {
+      const base = trimSlash(req.baseUrl);
+      if (req.apiKey) headers["x-goog-api-key"] = req.apiKey;
+      const root = /\/v\d+(?:alpha|beta)?$/.test(base)
+        ? base
+        : `${base}/v1beta`;
+      return {
+        url: `${root}/models?pageSize=1000`,
+        init: { method: "GET", headers },
+      };
+    }
+  }
+}
+
+/** 返回去重排序后的模型 ID；返回 null 表示响应不是所选接口格式。 */
+export function parseModelsResponse(
+  format: AiApiFormat,
+  body: unknown,
+): string[] | null {
+  const data = body as Record<string, any> | null;
+  let ids: unknown[];
+  if (format === "gemini") {
+    if (!Array.isArray(data?.models)) return null;
+    ids = (data.models as Array<Record<string, any>>)
+      .filter(
+        (model) =>
+          !Array.isArray(model?.supportedGenerationMethods) ||
+          model.supportedGenerationMethods.includes("generateContent"),
+      )
+      .map((model) =>
+        typeof model?.name === "string"
+          ? model.name.replace(/^models\//, "")
+          : null,
+      );
+  } else {
+    if (!Array.isArray(data?.data)) return null;
+    // OpenAI 兼容的 /models 不标注能力，按名称排除明显不能对话的模型。
+    ids = (data.data as Array<Record<string, any>>)
+      .map((model) => model?.id)
+      .filter(
+        (id) =>
+          typeof id !== "string" ||
+          !/^(?:whisper|tts|dall-e|gpt-image|omni-moderation|text-moderation)|(?:^|[-_/.])embed(?:ding)?(?:[-_/.:]|$)/i.test(
+            id,
+          ),
+      );
+  }
+  return [
+    ...new Set(
+      ids.filter((id): id is string => typeof id === "string" && id !== ""),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+}
+
 type TextPart = { type?: string; text?: unknown; thought?: unknown };
 
 function joinText(parts: unknown): string {
@@ -168,13 +249,13 @@ function providerDetail(body: unknown, apiKey: string): string {
   return cleaned.trim().replace(/\s+/g, " ").slice(0, 200);
 }
 
-/** 单次请求，不自动重试：失败直接呈现给用户，由用户决定是否重新生成。 */
-export async function chat(
+/** 单次请求，不自动重试：失败直接呈现给用户，由用户决定是否重试。 */
+async function send(
   fetchImpl: FetchLike,
-  req: ChatRequest,
-  timeoutMs = 60_000,
-): Promise<string> {
-  const { url, init } = buildChatRequest(req);
+  { url, init }: { url: string; init: RequestInit },
+  apiKey: string,
+  timeoutMs: number,
+): Promise<unknown> {
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -200,7 +281,7 @@ export async function chat(
     body = null;
   }
   if (!response.ok) {
-    const detail = providerDetail(body, req.apiKey);
+    const detail = providerDetail(body, apiKey);
     throw new AiRequestError(
       detail
         ? `${statusMessage(response.status)}服务返回：${detail}`
@@ -208,6 +289,23 @@ export async function chat(
       response.status === 429 || response.status >= 500,
     );
   }
+  return body;
+}
+
+const FORMAT_MISMATCH =
+  "AI 服务返回的内容不是所选接口格式，请确认接口格式与地址。";
+
+export async function chat(
+  fetchImpl: FetchLike,
+  req: ChatRequest,
+  timeoutMs = 60_000,
+): Promise<string> {
+  const body = await send(
+    fetchImpl,
+    buildChatRequest(req),
+    req.apiKey,
+    timeoutMs,
+  );
   const blockReason =
     req.apiFormat === "gemini"
       ? (body as { promptFeedback?: { blockReason?: unknown } } | null)
@@ -219,10 +317,28 @@ export async function chat(
       false,
     );
   const text = body === null ? null : parseChatResponse(req.apiFormat, body);
-  if (text === null)
+  if (text === null) throw new AiRequestError(FORMAT_MISMATCH, false);
+  return text;
+}
+
+export async function listModels(
+  fetchImpl: FetchLike,
+  req: ModelsRequest,
+  timeoutMs = 20_000,
+): Promise<string[]> {
+  const body = await send(
+    fetchImpl,
+    buildModelsRequest(req),
+    req.apiKey,
+    timeoutMs,
+  );
+  const models =
+    body === null ? null : parseModelsResponse(req.apiFormat, body);
+  if (models === null) throw new AiRequestError(FORMAT_MISMATCH, false);
+  if (models.length === 0)
     throw new AiRequestError(
-      "AI 服务返回的内容不是所选接口格式，请确认接口格式与地址。",
+      "AI 服务没有返回可用模型，请手动填写模型名称。",
       false,
     );
-  return text;
+  return models;
 }

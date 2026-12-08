@@ -17,6 +17,8 @@ import {
   buildChatRequest,
   chat,
   parseChatResponse,
+  buildModelsRequest,
+  parseModelsResponse,
   type ChatRequest,
 } from "../src/main/ai-client";
 import { handleAi } from "../src/main/ai";
@@ -216,6 +218,94 @@ describe("AI 接口格式适配", () => {
         { ...base, apiFormat: "gemini", baseUrl: "https://g.example" },
       ),
     ).rejects.toThrow("Gemini 拒绝了这次请求（SAFETY）");
+  });
+});
+
+describe("模型列表", () => {
+  it("builds the model list request for each format", () => {
+    const openai = buildModelsRequest({
+      apiFormat: "openai",
+      baseUrl: "https://api.deepseek.com/v1/chat/completions",
+      apiKey: "sk-1",
+    });
+    expect(openai.url).toBe("https://api.deepseek.com/v1/models");
+    expect(openai.init.method).toBe("GET");
+    expect((openai.init.headers as Record<string, string>).authorization).toBe(
+      "Bearer sk-1",
+    );
+    const anthropic = buildModelsRequest({
+      apiFormat: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      apiKey: "sk-2",
+    });
+    expect(anthropic.url).toBe(
+      "https://api.anthropic.com/v1/models?limit=1000",
+    );
+    expect(anthropic.init.headers).toMatchObject({
+      "x-api-key": "sk-2",
+      "anthropic-version": "2023-06-01",
+    });
+    const gemini = buildModelsRequest({
+      apiFormat: "gemini",
+      baseUrl: "https://generativelanguage.googleapis.com/",
+      apiKey: "g-3",
+    });
+    expect(gemini.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+    );
+    expect(gemini.init.headers).toMatchObject({ "x-goog-api-key": "g-3" });
+  });
+
+  it("parses, dedupes and sorts model ids and keeps only Gemini chat models", () => {
+    expect(
+      parseModelsResponse("openai", {
+        data: [
+          { id: "qwen-plus" },
+          { id: "deepseek-chat" },
+          { id: "qwen-plus" },
+        ],
+      }),
+    ).toEqual(["deepseek-chat", "qwen-plus"]);
+    expect(
+      parseModelsResponse("anthropic", {
+        data: [{ id: "claude-3-5-haiku-latest", type: "model" }],
+      }),
+    ).toEqual(["claude-3-5-haiku-latest"]);
+    expect(
+      parseModelsResponse("gemini", {
+        models: [
+          {
+            name: "models/gemini-2.0-flash",
+            supportedGenerationMethods: ["generateContent"],
+          },
+          {
+            name: "models/text-embedding-004",
+            supportedGenerationMethods: ["embedContent"],
+          },
+        ],
+      }),
+    ).toEqual(["gemini-2.0-flash"]);
+    expect(
+      parseModelsResponse("openai", {
+        data: [
+          { id: "gpt-4o-mini" },
+          { id: "text-embedding-3-small" },
+          { id: "whisper-1" },
+          { id: "tts-1" },
+          { id: "dall-e-3" },
+          { id: "omni-moderation-latest" },
+          { id: "ft:gpt-4o-mini:acme:moderation-assistant" },
+          { id: "nomic-embed-text:latest" },
+          { id: "ft:gpt-4o-mini:acme:firmware-embedded-assistant" },
+        ],
+      }),
+    ).toEqual([
+      "ft:gpt-4o-mini:acme:firmware-embedded-assistant",
+      "ft:gpt-4o-mini:acme:moderation-assistant",
+      "gpt-4o-mini",
+    ]);
+    expect(parseModelsResponse("openai", { models: [] })).toBeNull();
+    expect(parseModelsResponse("gemini", { data: [] })).toBeNull();
   });
 });
 
@@ -511,6 +601,34 @@ describe("AI 配置与 IPC 处理", () => {
       "Bearer sk-secret-1234",
     );
     expect(init.body as string).toContain("发布 1.4.0");
+
+    fetchImpl.mockImplementationOnce(async () =>
+      json(200, {
+        data: [{ id: "deepseek-reasoner" }, { id: "deepseek-chat" }],
+      }),
+    );
+    expect(
+      await handleAi(client as never, { action: "listModels" }, fetchImpl),
+    ).toMatchObject({
+      ok: true,
+      value: { models: ["deepseek-chat", "deepseek-reasoner"] },
+    });
+    const [modelsUrl, modelsInit] = fetchImpl.mock.calls[1] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(modelsUrl).toBe("https://api.deepseek.com/v1/models");
+    expect((modelsInit.headers as Record<string, string>).authorization).toBe(
+      "Bearer sk-secret-1234",
+    );
+
+    fetchImpl.mockImplementationOnce(async () => json(200, { data: [] }));
+    expect(
+      await handleAi(client as never, { action: "listModels" }, fetchImpl),
+    ).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("手动填写"),
+    });
     raw.close();
   });
 });
