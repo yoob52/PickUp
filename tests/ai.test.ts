@@ -294,9 +294,10 @@ describe("模型列表", () => {
           { id: "tts-1" },
           { id: "dall-e-3" },
           { id: "omni-moderation-latest" },
+          { id: "ft:gpt-4o-mini:acme:moderation-assistant" },
         ],
       }),
-    ).toEqual(["gpt-4o-mini"]);
+    ).toEqual(["ft:gpt-4o-mini:acme:moderation-assistant", "gpt-4o-mini"]);
     expect(parseModelsResponse("openai", { models: [] })).toBeNull();
     expect(parseModelsResponse("gemini", { data: [] })).toBeNull();
   });
