@@ -114,19 +114,17 @@ it("keeps upgrade backups if the SQLite reset rolls back", async () => {
   expect(db.prepare("SELECT id FROM tasks").all()).toEqual([{ id: task }]);
 });
 
-it("reports a backup cleanup failure after committing the local reset", async () => {
+it("reports a backup cleanup warning without failing the committed local reset", async () => {
   const db = open();
   create(db);
-  const changed = vi.fn();
-  const sync = client(db, fetch, changed);
+  const sync = client(db);
   await expect(
     sync.clearLocalData(() => {
       expect(db.prepare("SELECT id FROM tasks").all()).toEqual([]);
       throw new Error("backup could not be removed");
     }),
-  ).rejects.toMatchObject({ code: "RESET_BACKUP_CLEANUP_FAILED" });
+  ).resolves.toEqual({ backupsCleared: false });
   expect(db.prepare("SELECT id FROM tasks").all()).toEqual([]);
-  expect(changed).toHaveBeenCalledOnce();
 });
 
 it.each([false, true])(
@@ -163,7 +161,9 @@ it.each([false, true])(
     const revision = createQueries(db).revision();
     const clearBackups = vi.fn();
     fetcher.mockClear();
-    await sync.clearLocalData(clearBackups);
+    await expect(sync.clearLocalData(clearBackups)).resolves.toEqual({
+      backupsCleared: true,
+    });
     expect(fetcher).not.toHaveBeenCalled();
     expect(clearBackups).toHaveBeenCalledOnce();
     expect(sync.status()).toMatchObject({

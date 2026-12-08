@@ -26,7 +26,6 @@ export const appErrorCodeSchema = z.enum([
   "NEED_SWITCH",
   "COMMAND_ID_REUSED",
   "STORAGE_ERROR",
-  "RESET_BACKUP_CLEANUP_FAILED",
   "DB_UNAVAILABLE",
   "SHORTCUT_CONFLICT",
   "SYSTEM_SETTING_ERROR",
@@ -43,6 +42,9 @@ export type AppError = {
 };
 
 export type Result<T> = { ok: true; value: T; revision: number } | AppError;
+
+export const LOCAL_RESET_BACKUP_WARNING_QUERY = "localResetBackupWarning";
+export type ClearLocalDataValue = { backupsCleared: boolean };
 
 export type Page<T> = {
   items: T[];
@@ -605,7 +607,7 @@ export type PickupAPI = {
   getDraft(): Promise<Result<Draft>>;
   saveDraft(input: SaveDraftInput): Promise<Result<SaveDraftValue>>;
   clearDraft(input: ClearDraftInput): Promise<Result<ClearDraftValue>>;
-  clearLocalData(): Promise<Result<null>>;
+  clearLocalData(): Promise<Result<ClearLocalDataValue>>;
   getPreferences(): Promise<Result<PreferenceState>>;
   updatePreference(
     input: UpdatePreferenceInput,

@@ -90,3 +90,38 @@ test("Settings confirms before clearing data and reloads a new local workspace",
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("failed backup cleanup reloads the cleared workspace with a notice, not a reset retry", async () => {
+  const directory = await tempData();
+  const application = await launch(launchEnvironment(directory));
+  try {
+    await mkdir(
+      join(directory, "data", "backups", "pickup-pre-upgrade-test.sqlite"),
+      { recursive: true },
+    );
+    const main = await windowByKind(application, "main");
+    const title = "清空前的任务";
+    await captureTask(application, main, title);
+    await expect(main.getByTitle(title, { exact: true })).toBeVisible();
+    await main.getByRole("button", { name: "打开设置" }).click();
+    await main.getByRole("button", { name: "清空历史数据和配置" }).click();
+    await Promise.all([
+      main.waitForEvent("load"),
+      main.getByRole("button", { name: "确认清空" }).click(),
+    ]);
+    await expect(
+      main
+        .getByRole("status")
+        .filter({ hasText: "本机数据和配置已重置，但未能删除升级备份。" }),
+    ).toBeVisible();
+    await expect(main.getByRole("dialog")).toHaveCount(0);
+    await expect(main.getByText(title, { exact: true })).toHaveCount(0);
+    await captureTask(application, main, "清空后新记录");
+    await expect(
+      main.getByTitle("清空后新记录", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await application.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

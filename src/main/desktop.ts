@@ -14,6 +14,7 @@ import {
 } from "electron";
 import logo from "../../docs/logo.png?asset";
 import type {
+  ClearLocalDataValue,
   DesktopState,
   MainWindowAction,
   MoveWidgetInput,
@@ -26,7 +27,10 @@ import type {
   WindowActionValue,
   WorkspaceSnapshot,
 } from "../shared/contracts";
-import { DEFAULT_PREFERENCES } from "../shared/contracts";
+import {
+  DEFAULT_PREFERENCES,
+  LOCAL_RESET_BACKUP_WARNING_QUERY,
+} from "../shared/contracts";
 import {
   TASK_PRIORITY_LABEL,
   dueEtaReminders,
@@ -58,7 +62,7 @@ export type DesktopHost = {
     afterDraftSaved?: () => Promise<void>,
   ): Promise<Result<WindowActionValue>>;
   getDesktopState(): Promise<Result<DesktopState>>;
-  clearLocalData(): Promise<Result<null>>;
+  clearLocalData(): Promise<Result<ClearLocalDataValue>>;
   applyPreferencePatch(
     input: UpdatePreferenceInput,
   ): Promise<Result<UpdatePreferenceValue>>;
@@ -698,7 +702,7 @@ export function createDesktop(options: Options): DesktopHost {
     };
   }
 
-  async function clearLocalData(): Promise<Result<null>> {
+  async function clearLocalData(): Promise<Result<ClearLocalDataValue>> {
     if (quitting || clearingLocalData)
       return asError("STATE_CONFLICT", "请等待当前操作完成后重试。", true);
     clearingLocalData = true;
@@ -722,11 +726,11 @@ export function createDesktop(options: Options): DesktopHost {
           true,
         );
       }
-      const result = await store.send<null>(
+      const result = await store.send<ClearLocalDataValue>(
         { kind: "clearLocalData" },
         { timeoutMs: 120_000 },
       );
-      if (!result.ok && result.code !== "RESET_BACKUP_CLEANUP_FAILED") {
+      if (!result.ok) {
         if (previousLogin && result.code !== "OUTCOME_UNKNOWN")
           applyLoginItem(true);
         return result;
@@ -748,7 +752,16 @@ export function createDesktop(options: Options): DesktopHost {
       } catch {
         console.error("reset-widget-recreation-failed");
       }
-      if (result.ok && main && !main.isDestroyed()) main.webContents.reload();
+      if (main && !main.isDestroyed()) {
+        if (result.value.backupsCleared) main.webContents.reload();
+        else {
+          const url = new URL(main.webContents.getURL());
+          url.searchParams.set(LOCAL_RESET_BACKUP_WARNING_QUERY, "1");
+          void main.loadURL(url.href).catch(() => {
+            console.error("reset-workspace-reload-failed");
+          });
+        }
+      }
       return result;
     } finally {
       clearingLocalData = false;

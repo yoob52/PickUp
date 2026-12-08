@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, Sunset } from "lucide-react";
 import type { Page, TaskSummary } from "../../../shared/contracts";
+import { LOCAL_RESET_BACKUP_WARNING_QUERY } from "../../../shared/contracts";
 import { createPending, invokeCommand } from "../lib/command";
 import { useWorkspace } from "../state/workspace";
 import { Button, NoticeBar } from "../ui/primitives";
@@ -79,6 +80,14 @@ export function MainApp() {
         expectedVersion: number;
       }>(),
     );
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(LOCAL_RESET_BACKUP_WARNING_QUERY)) return;
+    url.searchParams.delete(LOCAL_RESET_BACKUP_WARNING_QUERY);
+    window.history.replaceState(window.history.state, "", url.href);
+    notify("本机数据和配置已重置，但未能删除升级备份。", "error");
+  }, [notify]);
 
   useEffect(() => {
     if (window.pickup.host !== "desktop") return;

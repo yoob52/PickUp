@@ -2,6 +2,7 @@ import type {
   CancelTaskInput,
   ClearDraftInput,
   ClearDraftValue,
+  ClearLocalDataValue,
   CommandOutcome,
   CommandValue,
   CompleteTaskInput,
@@ -98,6 +99,7 @@ export type WorkerReplyValue =
   | CommandValue
   | SaveDraftValue
   | ClearDraftValue
+  | ClearLocalDataValue
   | UpdatePreferenceValue
   | null;
 

@@ -86,8 +86,7 @@ async function start(): Promise<void> {
           value = await sync.disable();
           break;
         case "clearLocalData":
-          await sync.clearLocalData(store.clearUpgradeBackups);
-          value = null;
+          value = await sync.clearLocalData(store.clearUpgradeBackups);
           break;
         case "enableSync":
         case "getPairingPayload":

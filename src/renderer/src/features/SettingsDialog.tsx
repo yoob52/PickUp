@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Trash2 } from "lucide-react";
 import type { DesktopState, PreferenceState } from "../../../shared/contracts";
+import { LOCAL_RESET_BACKUP_WARNING_QUERY } from "../../../shared/contracts";
 import { Button } from "../ui/primitives";
 import { Modal } from "../ui/Modal";
 import {
@@ -75,7 +76,14 @@ function ClearLocalDataDialog({ onCancel }: { onCancel: () => void }) {
     try {
       const result = await window.pickup.clearLocalData();
       if (result.ok) {
-        if (window.pickup.host === "mobile") window.location.reload();
+        if (window.pickup.host === "mobile") {
+          if (result.value.backupsCleared) window.location.reload();
+          else {
+            const url = new URL(window.location.href);
+            url.searchParams.set(LOCAL_RESET_BACKUP_WARNING_QUERY, "1");
+            window.location.replace(url.href);
+          }
+        }
         return;
       }
       setError(

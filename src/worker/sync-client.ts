@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ClearLocalDataValue } from "../shared/contracts";
 import {
   enableSyncSchema,
   type EnableSyncInput,
@@ -722,7 +723,9 @@ export class SyncClient {
       this.pairingInProgress = false;
     }
   }
-  async clearLocalData(clearUpgradeBackups: () => void): Promise<void> {
+  async clearLocalData(
+    clearUpgradeBackups: () => void,
+  ): Promise<ClearLocalDataValue> {
     if (
       this.closed ||
       this.configuring ||
@@ -742,13 +745,9 @@ export class SyncClient {
       this.handoff = null;
       try {
         clearUpgradeBackups();
+        return { backupsCleared: true };
       } catch {
-        this.notify();
-        throw new DomainError(
-          "RESET_BACKUP_CLEANUP_FAILED",
-          "本机数据和配置已重置，但未能删除升级备份。请检查存储权限后重试。",
-          true,
-        );
+        return { backupsCleared: false };
       }
     } finally {
       this.controller = new AbortController();

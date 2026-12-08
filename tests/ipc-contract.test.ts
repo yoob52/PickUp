@@ -132,7 +132,7 @@ describe("IPC 契约一致性", () => {
         code: "VALIDATION_ERROR",
       });
       expect(mocks.send).not.toHaveBeenCalled();
-      const result = { ok: true, value: null, revision: 1 };
+      const result = { ok: true, value: { backupsCleared: true }, revision: 1 };
       mocks.send.mockResolvedValueOnce(result);
       expect(await handler(event)).toEqual(result);
       expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
