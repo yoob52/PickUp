@@ -71,7 +71,9 @@ beforeEach(async () => {
     "fetch",
     vi.fn(async (input: string) =>
       input === url
-        ? new Response(installer)
+        ? new Response(installer, {
+            headers: { "Content-Length": String(installer.length) },
+          })
         : Response.json({
             tag_name: "v1.1.0",
             draft: false,
@@ -93,6 +95,29 @@ afterEach(async () => {
   Object.defineProperty(process, "platform", platform);
   vi.unstubAllGlobals();
   await rm(folder, { recursive: true, force: true });
+});
+
+it("reports progress when streaming the installer, not when reusing it", async () => {
+  const updates = createDesktopUpdates({ quit: vi.fn() });
+  await updates.checkForUpdate();
+  const onProgress = vi.fn();
+  expect(await updates.applyUpdate(undefined, onProgress)).toMatchObject({
+    ok: true,
+    value: { action: "restart" },
+  });
+  expect(onProgress).toHaveBeenNthCalledWith(1, {
+    receivedBytes: 0,
+    totalBytes: installer.length,
+    bytesPerSecond: null,
+  });
+  expect(onProgress).toHaveBeenLastCalledWith({
+    receivedBytes: installer.length,
+    totalBytes: installer.length,
+    bytesPerSecond: expect.any(Number),
+  });
+  onProgress.mockClear();
+  await updates.applyUpdate(undefined, onProgress);
+  expect(onProgress).not.toHaveBeenCalled();
 });
 
 async function startApplying() {

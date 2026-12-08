@@ -51,6 +51,7 @@ const EXPECTED_BRIDGE_METHODS = [
   "onDayInvalidated",
   "onPrepareClose",
   "onStateChanged",
+  "onUpdateDownloadProgress",
   "openRepository",
   "pairWithPayload",
   "pauseTask",

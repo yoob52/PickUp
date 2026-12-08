@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -21,6 +22,7 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.HttpsURLConnection;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "PickupUpdater")
 public class PickupUpdater extends Plugin {
@@ -93,20 +95,32 @@ public class PickupUpdater extends Plugin {
         try {
             if (connection.getResponseCode() != 200) throw new IOException("Download failed");
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            long deadline = SystemClock.elapsedRealtime() + 300000;
+            long total = connection.getContentLengthLong();
+            long started = SystemClock.elapsedRealtime();
+            long deadline = started + 300000;
+            long lastReport = started;
+            long reportedSize = 0;
             long size = 0;
             try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
+                reportProgress(0, total, 0);
                 byte[] buffer = new byte[65536];
                 int length;
                 while ((length = input.read(buffer)) != -1) {
                     size += length;
-                    if (size > 256L * 1024 * 1024 || SystemClock.elapsedRealtime() > deadline) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (size > 256L * 1024 * 1024 || now > deadline) {
                         throw new IOException("Download exceeded limits");
                     }
                     digest.update(buffer, 0, length);
                     output.write(buffer, 0, length);
+                    if (now - lastReport >= 200) {
+                        reportProgress(size, total, now - started);
+                        lastReport = now;
+                        reportedSize = size;
+                    }
                 }
             }
+            if (reportedSize != size) reportProgress(size, total, SystemClock.elapsedRealtime() - started);
             byte[] expected = new byte[32];
             for (int i = 0; i < expected.length; i++) {
                 expected[i] = (byte) Integer.parseInt(sha256.substring(i * 2, i * 2 + 2), 16);
@@ -118,6 +132,15 @@ public class PickupUpdater extends Plugin {
         } finally {
             connection.disconnect();
         }
+    }
+
+    private void reportProgress(long size, long total, long elapsedMillis) {
+        JSObject progress = new JSObject();
+        progress.put("receivedBytes", size);
+        progress.put("totalBytes", total > 0 ? total : JSONObject.NULL);
+        progress.put("bytesPerSecond",
+            size > 0 && elapsedMillis > 0 ? size * 1000.0 / elapsedMillis : JSONObject.NULL);
+        getActivity().runOnUiThread(() -> notifyListeners("downloadProgress", progress));
     }
 
     private void openInstaller(PluginCall call, File apk) {

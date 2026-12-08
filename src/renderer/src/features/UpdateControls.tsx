@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
+import type { UpdateDownloadProgress } from "../../../shared/contracts";
 import type { UpdateOffer } from "../../../shared/releases";
 import { Button, IconButton } from "../ui/primitives";
 import { useToast } from "../ui/Toast";
@@ -11,11 +12,60 @@ const updateLabels: Record<UpdateOffer["action"], [string, string]> = {
   release: ["查看发布页", "正在打开…"],
 };
 
+const startingProgress: UpdateDownloadProgress = {
+  receivedBytes: 0,
+  totalBytes: null,
+  bytesPerSecond: null,
+};
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
+function DownloadProgress({
+  receivedBytes,
+  totalBytes,
+  bytesPerSecond,
+}: UpdateDownloadProgress) {
+  const percent =
+    totalBytes === null
+      ? undefined
+      : Math.min(100, Math.floor((receivedBytes / totalBytes) * 100));
+  return (
+    <div className="update-progress">
+      <div className="update-progress-details">
+        <span>
+          已下载 {formatBytes(receivedBytes)}
+          {totalBytes !== null && ` / ${formatBytes(totalBytes)}`}
+        </span>
+        {bytesPerSecond !== null && (
+          <span>{formatBytes(bytesPerSecond)}/s</span>
+        )}
+        {percent !== undefined && <b>{percent}%</b>}
+      </div>
+      <div
+        className="update-progress-track"
+        role="progressbar"
+        aria-label="更新下载进度"
+        aria-valuenow={percent}
+      >
+        <div
+          style={percent === undefined ? undefined : { width: `${percent}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function useUpdateControls() {
   const notify = useToast();
   const [offer, setOffer] = useState<UpdateOffer | null>(null);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null);
+  const downloading = useRef(false);
   const busy = useRef(false);
 
   const check = useCallback(
@@ -42,12 +92,19 @@ export function useUpdateControls() {
   );
 
   useEffect(() => {
+    const unsubscribe = window.pickup.onUpdateDownloadProgress((update) => {
+      if (downloading.current) setProgress(update);
+    });
     void check(false);
+    return unsubscribe;
   }, [check]);
 
   async function apply() {
     if (!offer || busy.current) return;
     busy.current = true;
+    downloading.current =
+      offer.action === "download" || offer.action === "install";
+    setProgress(offer.action === "download" ? startingProgress : null);
     setApplying(true);
     try {
       const result =
@@ -62,6 +119,8 @@ export function useUpdateControls() {
       notify("无法打开更新，请稍后重试。", "error");
     } finally {
       busy.current = false;
+      downloading.current = false;
+      setProgress(null);
       setApplying(false);
     }
   }
@@ -120,8 +179,11 @@ export function useUpdateControls() {
           disabled={checking || applying}
           onClick={() => void apply()}
         >
-          {updateLabels[offer.action][applying ? 1 : 0]}
+          {progress
+            ? "正在下载…"
+            : updateLabels[offer.action][applying ? 1 : 0]}
         </Button>
+        {progress && <DownloadProgress {...progress} />}
       </div>
     ),
   };

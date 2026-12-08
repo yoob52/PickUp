@@ -550,9 +550,18 @@ export type CommandOutcome =
 
 /* --------------------------------------------------------------- 渲染进程 API */
 
+export type UpdateDownloadProgress = {
+  receivedBytes: number;
+  totalBytes: number | null;
+  bytesPerSecond: number | null;
+};
+
 export type PickupAPI = {
   checkForUpdate(): Promise<Result<UpdateOffer | null>>;
   applyUpdate(intent?: "restart"): Promise<Result<UpdateOffer | null>>;
+  onUpdateDownloadProgress(
+    listener: (progress: UpdateDownloadProgress) => void,
+  ): () => void;
   openRepository(): Promise<Result<null>>;
   account(input: AccountInput): Promise<Result<AccountReply>>;
   notion(input: NotionInput): Promise<Result<NotionReply>>;
