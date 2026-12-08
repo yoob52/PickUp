@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { PickupAPI } from "../shared/contracts";
+import type { PickupAPI, UpdateDownloadProgress } from "../shared/contracts";
 
 function subscribe(channel: string, listener: (...args: unknown[]) => void) {
   const handler = (_event: unknown, ...args: unknown[]) => listener(...args);
@@ -11,6 +11,11 @@ function subscribe(channel: string, listener: (...args: unknown[]) => void) {
 const api: PickupAPI = {
   checkForUpdate: () => ipcRenderer.invoke("pickup:checkForUpdate"),
   applyUpdate: (intent) => ipcRenderer.invoke("pickup:applyUpdate", intent),
+  onUpdateDownloadProgress(listener) {
+    return subscribe("pickup:update-download-progress", (progress) =>
+      listener(progress as UpdateDownloadProgress),
+    );
+  },
   openRepository: () => ipcRenderer.invoke("pickup:openRepository"),
   account: (input) => ipcRenderer.invoke("pickup:account", input),
   notion: (input) => ipcRenderer.invoke("pickup:notion", input),

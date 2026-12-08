@@ -23,6 +23,7 @@ import type {
   PickupAPI,
   Result,
   TaskSummary,
+  UpdateDownloadProgress,
   WorkspaceSnapshot,
 } from "../src/shared/contracts";
 import { emptyWorkspaceSnapshot } from "../src/shared/task";
@@ -73,6 +74,7 @@ function createApi(overrides: Partial<PickupAPI> = {}): PickupAPI {
   return {
     checkForUpdate: vi.fn().mockResolvedValue(ok(null)),
     applyUpdate: unused,
+    onUpdateDownloadProgress: () => () => {},
     openRepository: unused,
     account: unused,
     enableSync: unused,
@@ -291,6 +293,75 @@ it.each([
         screen.queryByRole("navigation", { name: "主导航" }),
       ).not.toBeInTheDocument();
     }
+  },
+);
+
+it.each([
+  {
+    host: "desktop",
+    action: "download",
+    label: "下载更新",
+    totalBytes: 8 * 1024 ** 2,
+  },
+  { host: "mobile", action: "install", label: "下载并安装", totalBytes: null },
+] as const)(
+  "shows download progress on $host until the download finishes",
+  async ({ host, action, label, totalBytes }) => {
+    let progressListener:
+      ((progress: UpdateDownloadProgress) => void) | undefined;
+    let finish!: (result: Result<null>) => void;
+    const unsubscribe = vi.fn();
+    window.pickup = createApi({
+      host,
+      checkForUpdate: async () => ok({ version: "1.10.0", action }),
+      applyUpdate: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      onUpdateDownloadProgress(listener) {
+        progressListener = listener;
+        return unsubscribe;
+      },
+    });
+    const { unmount } = render(
+      <ToastProvider>
+        <AppShell
+          connection="本地"
+          onCapture={() => {}}
+          onReview={() => {}}
+          onSettings={() => {}}
+          onSync={() => {}}
+        >
+          工作台
+        </AppShell>
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    if (host === "mobile")
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    act(() =>
+      progressListener?.({
+        receivedBytes: 2 * 1024 ** 2,
+        totalBytes,
+        bytesPerSecond: totalBytes === null ? null : 1024 ** 2,
+      }),
+    );
+    const bar = screen.getByRole("progressbar", { name: "更新下载进度" });
+    if (totalBytes !== null) {
+      expect(bar).toHaveAttribute("aria-valuenow", "25");
+      expect(screen.getByText("25%")).toBeVisible();
+      expect(screen.getByText("已下载 2.0 MB / 8.0 MB")).toBeVisible();
+      expect(screen.getByText("1.0 MB/s")).toBeVisible();
+    } else {
+      expect(bar).not.toHaveAttribute("aria-valuenow");
+      expect(screen.getByText("已下载 2.0 MB")).toBeVisible();
+      expect(screen.queryByText(/MB\/s/)).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "正在下载…" })).toBeDisabled();
+    await act(async () => finish(ok(null)));
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   },
 );
 

@@ -1,6 +1,14 @@
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import {
+  Capacitor,
+  registerPlugin,
+  type PluginListenerHandle,
+} from "@capacitor/core";
 import { version } from "../../package.json";
-import type { PickupAPI, Result } from "../shared/contracts";
+import type {
+  PickupAPI,
+  Result,
+  UpdateDownloadProgress,
+} from "../shared/contracts";
 import {
   getAvailableRelease,
   latestReleaseUrl,
@@ -10,6 +18,10 @@ import {
 
 const androidUpdater = registerPlugin<{
   install(options: { version: string; sha256: string }): Promise<void>;
+  addListener(
+    eventName: "downloadProgress",
+    listener: (progress: UpdateDownloadProgress) => void,
+  ): Promise<PluginListenerHandle>;
 }>("PickupUpdater");
 
 function result<T>(value: T): Result<T> {
@@ -27,10 +39,32 @@ function openExternal(url: string) {
 
 export function createMobileUpdates(): Pick<
   PickupAPI,
-  "checkForUpdate" | "applyUpdate" | "openRepository"
+  | "checkForUpdate"
+  | "applyUpdate"
+  | "onUpdateDownloadProgress"
+  | "openRepository"
 > {
   let available: AvailableRelease | null = null;
   return {
+    onUpdateDownloadProgress(listener) {
+      if (Capacitor.getPlatform() !== "android") return () => {};
+      let active = true;
+      const registration = androidUpdater
+        .addListener("downloadProgress", (progress) => {
+          if (active) listener(progress);
+        })
+        .catch(() => {
+          console.error("update-progress-subscription-failed");
+        });
+      return () => {
+        active = false;
+        void registration
+          .then((handle) => handle?.remove())
+          .catch(() => {
+            console.error("update-progress-unsubscribe-failed");
+          });
+      };
+    },
     async checkForUpdate() {
       try {
         available = await getAvailableRelease(

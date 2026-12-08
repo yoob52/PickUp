@@ -36,14 +36,23 @@ import {
 } from "./notion-secret";
 
 const noInput = z.undefined();
-const registry: Registered[] = [...storeRegistry];
+type IpcEntry = Omit<Registered, "run"> & {
+  run: (
+    ...args: [...Parameters<Registered["run"]>, IpcMainInvokeEvent]
+  ) => ReturnType<Registered["run"]>;
+};
+const registry: IpcEntry[] = [...storeRegistry];
 function register<S extends ZodType, V>(
   channel: string,
   schema: S,
   broadcast: boolean,
-  run: (client: StoreClient, input: z.output<S>) => Promise<Result<V>>,
+  run: (
+    client: StoreClient,
+    input: z.output<S>,
+    event: IpcMainInvokeEvent,
+  ) => Promise<Result<V>>,
 ): void {
-  registry.push({ channel, schema, broadcast, run: run as Registered["run"] });
+  registry.push({ channel, schema, broadcast, run: run as IpcEntry["run"] });
 }
 
 /** 校验已登记窗口、主 frame 与允许的来源；renderer 参数不构成权限证明。 */
@@ -85,7 +94,17 @@ export function registerIpcHandlers(
     "pickup:applyUpdate",
     z.literal("restart").optional(),
     false,
-    (_client, intent) => updates.applyUpdate(intent),
+    (_client, intent, event) => {
+      const frame = event.senderFrame;
+      return updates.applyUpdate(intent, (progress) => {
+        if (!frame || frame.detached) return;
+        try {
+          frame.send("pickup:update-download-progress", progress);
+        } catch {
+          console.error("update-progress-notification-failed");
+        }
+      });
+    },
   );
   register("pickup:openRepository", noInput, false, updates.openRepository);
   register("pickup:copyLoginPayload", noInput, false, async (client) => {
@@ -305,7 +324,7 @@ export function registerIpcHandlers(
           message: "提交内容不符合要求，请检查后重试。",
           retryable: false,
         } satisfies Result<never>;
-      const result = await entry.run(client, parsed.data);
+      const result = await entry.run(client, parsed.data, event);
       if (entry.broadcast && result.ok) notifyStateChanged(result.revision);
       return result;
     });
