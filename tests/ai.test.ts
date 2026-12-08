@@ -285,6 +285,18 @@ describe("模型列表", () => {
         ],
       }),
     ).toEqual(["gemini-2.0-flash"]);
+    expect(
+      parseModelsResponse("openai", {
+        data: [
+          { id: "gpt-4o-mini" },
+          { id: "text-embedding-3-small" },
+          { id: "whisper-1" },
+          { id: "tts-1" },
+          { id: "dall-e-3" },
+          { id: "omni-moderation-latest" },
+        ],
+      }),
+    ).toEqual(["gpt-4o-mini"]);
     expect(parseModelsResponse("openai", { models: [] })).toBeNull();
     expect(parseModelsResponse("gemini", { data: [] })).toBeNull();
   });

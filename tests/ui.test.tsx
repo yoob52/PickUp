@@ -538,6 +538,10 @@ it("AI settings fetch the model list into a dropdown and still allow manual entr
   render(<AiSettingsCard onNotice={() => {}} />);
   const manualInput = await screen.findByLabelText("模型");
   expect(manualInput.tagName).toBe("INPUT");
+  const baseUrl = screen.getByLabelText("接口地址");
+  fireEvent.change(baseUrl, { target: { value: "ftp://invalid" } });
+  expect(screen.getByRole("button", { name: "获取模型" })).toBeDisabled();
+  fireEvent.change(baseUrl, { target: { value: config.baseUrl } });
   fireEvent.click(screen.getByRole("button", { name: "获取模型" }));
   const select = await screen.findByRole("combobox", { name: "模型" });
   expect(
