@@ -32,6 +32,14 @@ function readRow(db: SqliteDatabase): AiConfigRow {
     .get() as AiConfigRow;
 }
 
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+}
+
 function toConfig(row: AiConfigRow): AiConfig {
   const hasKey = row.key_enc.length > 0;
   const needsKey = aiProviderPreset(row.provider).needsKey;
@@ -60,7 +68,11 @@ export function createAiService(db: SqliteDatabase) {
     const { patch } = req;
     let keyEnc = current.key_enc;
     let keyHint = current.key_hint;
-    if (patch.clearKey) {
+    // 密钥只发给保存它时的服务；换到其他主机必须重新填写。
+    const hostChanged =
+      patch.baseUrl !== undefined &&
+      originOf(patch.baseUrl) !== originOf(current.base_url);
+    if (patch.clearKey || hostChanged) {
       keyEnc = "";
       keyHint = "";
     }
