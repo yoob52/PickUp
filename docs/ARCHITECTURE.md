@@ -716,7 +716,7 @@ rootKey 仅存在本机数据库和明确请求的桌面配对载荷中；服务
 
 ### 21.18 桌面 AI 助手与站会汇报
 
-AI 默认关闭，仅桌面端提供（移动端 `ai` 返回 unsupported）。配置存于 schema 13 的 `ai_config` 单行表，只属于本机、不进同步队列；API Key 由 main 用 `safeStorage` 加密后以密文交给 worker 保存，与 Notion Token 共用 `src/main/local-secret.ts`。
+AI 默认关闭，仅桌面端提供（移动端 `ai` 返回 unsupported）。配置存于 schema 13 的 `ai_config` 单行表，只属于本机、不进同步队列；API Key 由 main 用 `safeStorage` 加密后以密文交给 worker 保存，与 Notion Token 共用 `src/main/local-secret.ts`。接口地址须为 https（本机回环地址可用 http）；保存的密钥只属于保存时的服务主机，改到其他主机会清除密钥。
 
 `pickup:ai` 的测试连接与生成汇报在 main 进程执行：从 worker 读取配置和当天收尾数据，在 main 解密密钥，通过 Electron `net.fetch`（遵循系统代理）发出单次请求，不自动重试，超时 60 秒。renderer CSP 仍为 `connect-src 'self'`，不直接访问外部 AI 服务。
 
