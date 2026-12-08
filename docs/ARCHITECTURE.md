@@ -720,5 +720,5 @@ AI 默认关闭，仅桌面端提供（移动端 `ai` 返回 unsupported）。�
 
 `pickup:ai` 的测试连接与生成汇报在 main 进程执行：从 worker 读取配置和当天收尾数据，在 main 解密密钥，通过 Electron `net.fetch`（遵循系统代理）发出单次请求，不自动重试，超时 60 秒。renderer CSP 仍为 `connect-src 'self'`，不直接访问外部 AI 服务。
 
-设置中的「获取模型」同样在 main 发出单次 GET 请求（OpenAI 兼容 `/models`、Anthropic `/v1/models`、Gemini `models` 列表中支持 `generateContent` 的模型），结果只用于下拉选择，不落库；模型名称仍可手动输入。请求适配三种接口格式：OpenAI 兼容 Chat Completions（DeepSeek、通义千问、Kimi、OpenAI、本机 Ollama 及自定义服务）、Anthropic Messages、Google Gemini `generateContent`。提示词只包含当天已完成和未完成事项的标题、备注、最近断点和等待原因，不含 Obsidian 笔记或任务 ID；生成结果可在今日收尾中编辑、复制，写入 Obsidian 时附在当天区块的「明日站会」小节。剪贴板写入由 main 完成，因为 renderer 的权限请求一律拒绝。
+设置中的「获取模型」同样在 main 发出单次 GET 请求（OpenAI 兼容与 OpenAI Responses 均为 `/models`、Anthropic `/v1/models`、Gemini `models` 列表中支持 `generateContent` 的模型），结果只用于下拉选择，不落库；模型名称仍可手动输入。请求适配四种接口格式：OpenAI 兼容 Chat Completions（DeepSeek、通义千问、Kimi、本机 Ollama 及自定义服务）、OpenAI Responses `/responses`（OpenAI 预设默认，不传 `temperature`，`store: false`）、Anthropic Messages、Google Gemini `generateContent`。提示词只包含当天已完成和未完成事项的标题、备注、最近断点和等待原因，不含 Obsidian 笔记或任务 ID；生成结果可在今日收尾中编辑、复制，写入 Obsidian 时附在当天区块的「明日站会」小节。剪贴板写入由 main 完成，因为 renderer 的权限请求一律拒绝。
 

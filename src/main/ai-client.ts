@@ -22,10 +22,28 @@ export class AiRequestError extends Error {
   }
 }
 
+/** Responses 标记为 incomplete：请求已被接受，但回复被截断。 */
+export class AiIncompleteError extends AiRequestError {
+  constructor(reason: unknown) {
+    super(
+      reason === "content_filter"
+        ? "AI 服务的内容过滤中断了回复，请调整任务内容后重试。"
+        : "模型回复被长度上限截断，请换用其他模型后重试。",
+      false,
+    );
+    this.name = "AiIncompleteError";
+  }
+}
+
 const ANTHROPIC_VERSION = "2023-06-01";
 
 function trimSlash(url: string): string {
   return url.trim().replace(/\/+$/, "");
+}
+
+function responsesUrl(base: string): string {
+  const root = base.replace(/\/chat\/completions$/, "");
+  return root.endsWith("/responses") ? root : `${root}/responses`;
 }
 
 /**
@@ -58,6 +76,25 @@ export function buildChatRequest(req: ChatRequest): {
             ],
             temperature: 0.3,
             max_tokens: req.maxTokens,
+            stream: false,
+          }),
+        },
+      };
+    }
+    case "openaiResponses": {
+      if (req.apiKey) headers.authorization = `Bearer ${req.apiKey}`;
+      // 推理模型不接受 temperature，Responses 请求不传该参数。
+      return {
+        url: responsesUrl(base),
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: req.model,
+            instructions: req.system,
+            input: req.user,
+            max_output_tokens: req.maxTokens,
+            store: false,
             stream: false,
           }),
         },
@@ -123,8 +160,12 @@ export function buildModelsRequest(req: ModelsRequest): {
 } {
   const headers: Record<string, string> = {};
   switch (req.apiFormat) {
-    case "openai": {
-      const base = trimSlash(req.baseUrl).replace(/\/chat\/completions$/, "");
+    case "openai":
+    case "openaiResponses": {
+      const base = trimSlash(req.baseUrl).replace(
+        /\/(?:chat\/completions|responses)$/,
+        "",
+      );
       if (req.apiKey) headers.authorization = `Bearer ${req.apiKey}`;
       return { url: `${base}/models`, init: { method: "GET", headers } };
     }
@@ -221,6 +262,16 @@ export function parseChatResponse(
     if (!Array.isArray(data?.choices)) return null;
     const content = data.choices[0]?.message?.content;
     text = typeof content === "string" ? content : joinText(content);
+  } else if (format === "openaiResponses") {
+    if (!Array.isArray(data?.output)) return null;
+    text = (data.output as Array<Record<string, any>>)
+      .filter((item) => item?.type === "message" && Array.isArray(item.content))
+      .flatMap((item) => item.content as TextPart[])
+      .filter(
+        (part) => part?.type === "output_text" && typeof part.text === "string",
+      )
+      .map((part) => part.text as string)
+      .join("");
   } else if (format === "anthropic") {
     if (!Array.isArray(data?.content)) return null;
     text = joinText(data.content);
@@ -318,6 +369,23 @@ export async function chat(
     );
   const text = body === null ? null : parseChatResponse(req.apiFormat, body);
   if (text === null) throw new AiRequestError(FORMAT_MISMATCH, false);
+  if (req.apiFormat === "openaiResponses") {
+    const status = (body as { status?: unknown }).status;
+    if (status === "failed") {
+      const detail = providerDetail(body, req.apiKey);
+      throw new AiRequestError(
+        detail
+          ? `AI 服务未能完成回复：${detail}`
+          : "AI 服务未能完成回复，请稍后重试。",
+        true,
+      );
+    }
+    if (status === "incomplete")
+      throw new AiIncompleteError(
+        (body as { incomplete_details?: { reason?: unknown } | null })
+          .incomplete_details?.reason,
+      );
+  }
   return text;
 }
 

@@ -1,11 +1,20 @@
 import { z } from "zod";
 
-/** 三种主流对话接口格式；DeepSeek、通义千问、Kimi、Ollama 等均走 OpenAI 兼容格式。 */
-export const aiApiFormatSchema = z.enum(["openai", "anthropic", "gemini"]);
+/**
+ * 主流对话接口格式；DeepSeek、通义千问、Kimi、Ollama 等走 OpenAI 兼容的
+ * Chat Completions，OpenAI 官方及支持 /responses 的网关可用 Responses。
+ */
+export const aiApiFormatSchema = z.enum([
+  "openai",
+  "openaiResponses",
+  "anthropic",
+  "gemini",
+]);
 export type AiApiFormat = z.infer<typeof aiApiFormatSchema>;
 
 export const AI_API_FORMAT_LABEL: Record<AiApiFormat, string> = {
   openai: "OpenAI 兼容（Chat Completions）",
+  openaiResponses: "OpenAI Responses",
   anthropic: "Anthropic Messages",
   gemini: "Google Gemini",
 };
@@ -60,7 +69,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   {
     id: "openai",
     label: "OpenAI",
-    apiFormat: "openai",
+    apiFormat: "openaiResponses",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     needsKey: true,
