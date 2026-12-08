@@ -131,6 +131,15 @@ export type AiConfig = {
   updatedAt: number;
 };
 
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname)
+  );
+}
+
 const baseUrlSchema = z
   .string()
   .trim()
@@ -140,7 +149,8 @@ const baseUrlSchema = z
     try {
       const url = new URL(value);
       return (
-        (url.protocol === "https:" || url.protocol === "http:") &&
+        (url.protocol === "https:" ||
+          (url.protocol === "http:" && isLoopbackHost(url.hostname))) &&
         !url.username &&
         !url.password &&
         !url.search &&
@@ -149,7 +159,7 @@ const baseUrlSchema = z
     } catch {
       return false;
     }
-  }, "接口地址需为 http(s) 网址，且不含账号、查询参数或锚点。");
+  }, "接口地址需为 https 网址（本机服务可用 http），且不含账号、查询参数或锚点。");
 const modelSchema = z.string().trim().max(200);
 const apiKeySchema = z.string().trim().min(1).max(1000);
 
