@@ -896,6 +896,26 @@ html[data-window="main"] #root {
   gap: 2px;
 }
 
+.task-day-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.task-day-heading:first-child {
+  margin-top: 0;
+}
+
+.task-day-heading::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
 .task-row {
   min-height: 64px;
   display: grid;
