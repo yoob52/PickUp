@@ -10,7 +10,7 @@ import {
 import { buildStandupPrompt } from "../shared/ai-standup";
 import { localDayRangeUtc } from "../shared/local-date";
 import type { StoreSender } from "../shared/api-registry";
-import { AiRequestError, chat, type FetchLike } from "./ai-client";
+import { AiRequestError, chat, listModels, type FetchLike } from "./ai-client";
 import { decryptSecret, encryptSecret, maskSecret } from "./local-secret";
 
 const KEY_LABEL = "AI API Key";
@@ -106,10 +106,26 @@ export async function handleAi(
     model: config.model,
     apiKey,
   };
-  if (!target.baseUrl || !target.model)
-    return failure("VALIDATION_ERROR", "请先填写 AI 接口地址和模型名称。");
+  if (!target.baseUrl)
+    return failure("VALIDATION_ERROR", "请先填写 AI 接口地址。");
   if (!target.apiKey && aiProviderPreset(config.provider).needsKey)
     return failure("VALIDATION_ERROR", "请先填写并保存 API Key。");
+
+  if (input.action === "listModels") {
+    let models: string[];
+    try {
+      models = await listModels(fetchImpl, target);
+    } catch (error) {
+      return fromRequestError(error);
+    }
+    return {
+      ok: true,
+      value: { action: "listModels", models },
+      revision: credentialsResult.revision,
+    };
+  }
+
+  if (!target.model) return failure("VALIDATION_ERROR", "请先填写模型名称。");
 
   if (input.action === "testConnection") {
     const startedAt = Date.now();

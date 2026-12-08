@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Shield, Sparkles } from "lucide-react";
+import { List, RefreshCw, Shield, Sparkles } from "lucide-react";
 import {
   AI_API_FORMAT_LABEL,
   AI_PROVIDER_PRESETS,
@@ -13,6 +13,8 @@ import {
   type AiReportStyle,
 } from "../../../shared/ai-contracts";
 import { Button } from "../ui/primitives";
+
+const MANUAL_MODEL = "__manual__";
 
 type SavePatch = Omit<Extract<AiInput, { action: "saveConfig" }>, "action">;
 
@@ -35,6 +37,8 @@ export function AiSettingsCard({ onNotice }: Props) {
   const [keyDraft, setKeyDraft] = useState("");
   const [editingKey, setEditingKey] = useState(false);
   const [testResult, setTestResult] = useState("");
+  const [models, setModels] = useState<string[] | null>(null);
+  const [manualModel, setManualModel] = useState(false);
 
   function applyConfig(next: AiConfig) {
     setConfig(next);
@@ -69,6 +73,15 @@ export function AiSettingsCard({ onNotice }: Props) {
       }
       applyConfig(res.value.config);
       setTestResult("");
+      if (
+        patch.provider !== undefined ||
+        patch.apiFormat !== undefined ||
+        patch.baseUrl !== undefined ||
+        patch.apiKey !== undefined ||
+        patch.clearKey
+      )
+        setModels(null);
+      if (patch.model !== undefined) setManualModel(false);
       if (successMsg) onNotice(successMsg);
       return true;
     } finally {
@@ -98,6 +111,23 @@ export function AiSettingsCard({ onNotice }: Props) {
     }
   }
 
+  async function fetchModels() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await window.pickup.ai({ action: "listModels" });
+      if (!res.ok || res.value.action !== "listModels") {
+        setError(!res.ok ? res.message : "获取模型列表失败。");
+        return;
+      }
+      setModels(res.value.models);
+      setManualModel(false);
+      onNotice(`已获取 ${res.value.models.length} 个模型。`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function testConnection() {
     setBusy(true);
     setError("");
@@ -118,6 +148,8 @@ export function AiSettingsCard({ onNotice }: Props) {
 
   const preset = config ? aiProviderPreset(config.provider) : null;
   const showKeyInput = editingKey || !config?.hasKey;
+  const canListModels =
+    !!config?.baseUrl && (config.hasKey || preset?.needsKey === false);
 
   return (
     <article
@@ -212,39 +244,21 @@ export function AiSettingsCard({ onNotice }: Props) {
             </div>
           </div>
 
-          <div className="notion-field-grid">
-            <div className="notion-field">
-              <label htmlFor="ai-base-url">接口地址</label>
-              <input
-                id="ai-base-url"
-                className="notion-input"
-                type="url"
-                value={baseUrlDraft}
-                disabled={busy}
-                placeholder="https://api.example.com/v1"
-                onChange={(event) => setBaseUrlDraft(event.target.value)}
-                onBlur={() => {
-                  if (baseUrlDraft.trim() !== config.baseUrl)
-                    void save({ baseUrl: baseUrlDraft });
-                }}
-              />
-            </div>
-            <div className="notion-field">
-              <label htmlFor="ai-model">模型</label>
-              <input
-                id="ai-model"
-                className="notion-input"
-                type="text"
-                value={modelDraft}
-                disabled={busy}
-                placeholder="模型名称"
-                onChange={(event) => setModelDraft(event.target.value)}
-                onBlur={() => {
-                  if (modelDraft.trim() !== config.model)
-                    void save({ model: modelDraft });
-                }}
-              />
-            </div>
+          <div className="notion-field">
+            <label htmlFor="ai-base-url">接口地址</label>
+            <input
+              id="ai-base-url"
+              className="notion-input"
+              type="url"
+              value={baseUrlDraft}
+              disabled={busy}
+              placeholder="https://api.example.com/v1"
+              onChange={(event) => setBaseUrlDraft(event.target.value)}
+              onBlur={() => {
+                if (baseUrlDraft.trim() !== config.baseUrl)
+                  void save({ baseUrl: baseUrlDraft });
+              }}
+            />
           </div>
 
           <div className="notion-field">
@@ -311,6 +325,68 @@ export function AiSettingsCard({ onNotice }: Props) {
                 </Button>
               </div>
             )}
+          </div>
+
+          <div className="notion-field">
+            <label htmlFor="ai-model">模型</label>
+            <div className="notion-token-row">
+              {models && !manualModel ? (
+                <select
+                  id="ai-model"
+                  className="notion-select"
+                  value={config.model}
+                  disabled={busy}
+                  onChange={(event) => {
+                    if (event.target.value === MANUAL_MODEL) {
+                      setManualModel(true);
+                      return;
+                    }
+                    void save({ model: event.target.value });
+                  }}
+                >
+                  {!config.model ? (
+                    <option value="" disabled>
+                      选择模型
+                    </option>
+                  ) : !models.includes(config.model) ? (
+                    <option value={config.model}>{config.model}</option>
+                  ) : null}
+                  {models.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                  <option value={MANUAL_MODEL}>手动输入…</option>
+                </select>
+              ) : (
+                <input
+                  id="ai-model"
+                  className="notion-input"
+                  type="text"
+                  value={modelDraft}
+                  disabled={busy}
+                  placeholder="模型名称"
+                  onChange={(event) => setModelDraft(event.target.value)}
+                  onBlur={() => {
+                    if (modelDraft.trim() !== config.model)
+                      void save({ model: modelDraft });
+                  }}
+                />
+              )}
+              <Button
+                kind="secondary"
+                icon={<List size={14} />}
+                disabled={busy || !canListModels}
+                title={
+                  canListModels
+                    ? "从服务商接口获取可用模型"
+                    : "先填写接口地址并保存 API Key"
+                }
+                onClick={() => void fetchModels()}
+              >
+                获取模型
+              </Button>
+            </div>
           </div>
 
           <div className="notion-refresh-row ai-test-row">

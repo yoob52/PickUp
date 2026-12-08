@@ -12,6 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../src/renderer/src/App";
 import { WaitDialog } from "../src/renderer/src/features/WaitDialog";
 import { SettingsDialog } from "../src/renderer/src/features/SettingsDialog";
+import { AiSettingsCard } from "../src/renderer/src/features/AiSettingsCard";
 import { SyncSettings } from "../src/renderer/src/features/SyncSettings";
 import { AccountPanel } from "../src/renderer/src/features/AccountPanel";
 import { MobileSyncSheet } from "../src/renderer/src/features/MobileSyncSheet";
@@ -501,6 +502,60 @@ it("copies the active desktop login code and displays clipboard errors", async (
   expect(await screen.findByText("无法写入剪贴板")).toBeVisible();
   fireEvent.click(button);
   expect(await screen.findByText("复制失败，请稍后重试。")).toBeVisible();
+});
+
+it("AI settings fetch the model list into a dropdown and still allow manual entry", async () => {
+  const config = {
+    enabled: true,
+    configured: true,
+    provider: "deepseek" as const,
+    apiFormat: "openai" as const,
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    hasKey: true,
+    keyHint: "sk-s••••1234",
+    reportStyle: "zhStandup" as const,
+    autoGenerate: false,
+    updatedAt: 0,
+  };
+  const ai = vi.fn(async (input: { action: string; model?: string }) => {
+    if (input.action === "listModels")
+      return ok(
+        {
+          action: "listModels",
+          models: ["deepseek-chat", "deepseek-reasoner"],
+        },
+        0,
+      );
+    if (input.action === "saveConfig")
+      return ok(
+        { action: "saveConfig", config: { ...config, model: input.model! } },
+        0,
+      );
+    return ok({ action: "getConfig", config }, 0);
+  });
+  window.pickup = createApi({ ai: ai as unknown as PickupAPI["ai"] });
+  render(<AiSettingsCard onNotice={() => {}} />);
+  const manualInput = await screen.findByLabelText("模型");
+  expect(manualInput.tagName).toBe("INPUT");
+  fireEvent.click(screen.getByRole("button", { name: "获取模型" }));
+  const select = await screen.findByRole("combobox", { name: "模型" });
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["deepseek-chat", "deepseek-reasoner", "手动输入…"]);
+  fireEvent.change(select, { target: { value: "deepseek-reasoner" } });
+  await waitFor(() =>
+    expect(ai).toHaveBeenCalledWith({
+      action: "saveConfig",
+      model: "deepseek-reasoner",
+    }),
+  );
+  fireEvent.change(await screen.findByRole("combobox", { name: "模型" }), {
+    target: { value: "__manual__" },
+  });
+  expect((await screen.findByLabelText("模型")).tagName).toBe("INPUT");
 });
 
 it("does not render pairing or sync controls for mobile settings", async () => {

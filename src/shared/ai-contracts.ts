@@ -180,6 +180,7 @@ export const aiInputSchema = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ action: z.literal("testConnection") }).strict(),
+  z.object({ action: z.literal("listModels") }).strict(),
   z.object({ action: z.literal("generateStandup") }).strict(),
   z
     .object({
@@ -204,6 +205,7 @@ export type AiReply =
   | { action: "getConfig"; config: AiConfig }
   | { action: "saveConfig"; config: AiConfig }
   | { action: "testConnection"; model: string; latencyMs: number }
+  | { action: "listModels"; models: string[] }
   | { action: "generateStandup"; standup: AiStandup }
   | { action: "copyStandup" };
 
