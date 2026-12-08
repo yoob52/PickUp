@@ -24,8 +24,13 @@ export class AiRequestError extends Error {
 
 /** Responses 标记为 incomplete：请求已被接受，但回复被截断。 */
 export class AiIncompleteError extends AiRequestError {
-  constructor() {
-    super("模型回复被长度上限截断，请换用其他模型后重试。", false);
+  constructor(reason: unknown) {
+    super(
+      reason === "content_filter"
+        ? "AI 服务的内容过滤中断了回复，请调整任务内容后重试。"
+        : "模型回复被长度上限截断，请换用其他模型后重试。",
+      false,
+    );
     this.name = "AiIncompleteError";
   }
 }
@@ -375,7 +380,11 @@ export async function chat(
         true,
       );
     }
-    if (status === "incomplete") throw new AiIncompleteError();
+    if (status === "incomplete")
+      throw new AiIncompleteError(
+        (body as { incomplete_details?: { reason?: unknown } | null })
+          .incomplete_details?.reason,
+      );
   }
   return text;
 }

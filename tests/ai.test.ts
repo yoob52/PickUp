@@ -155,6 +155,16 @@ describe("AI 接口格式适配", () => {
     await expect(
       chat(
         reply({
+          status: "incomplete",
+          incomplete_details: { reason: "content_filter" },
+          output: [message("昨天")],
+        }),
+        { ...base, apiFormat: "openaiResponses" },
+      ),
+    ).rejects.toThrow("内容过滤");
+    await expect(
+      chat(
+        reply({
           status: "failed",
           error: { message: "server_error sk-secret-1234" },
           output: [],
