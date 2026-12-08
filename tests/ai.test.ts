@@ -296,9 +296,14 @@ describe("模型列表", () => {
           { id: "omni-moderation-latest" },
           { id: "ft:gpt-4o-mini:acme:moderation-assistant" },
           { id: "nomic-embed-text:latest" },
+          { id: "ft:gpt-4o-mini:acme:firmware-embedded-assistant" },
         ],
       }),
-    ).toEqual(["ft:gpt-4o-mini:acme:moderation-assistant", "gpt-4o-mini"]);
+    ).toEqual([
+      "ft:gpt-4o-mini:acme:firmware-embedded-assistant",
+      "ft:gpt-4o-mini:acme:moderation-assistant",
+      "gpt-4o-mini",
+    ]);
     expect(parseModelsResponse("openai", { models: [] })).toBeNull();
     expect(parseModelsResponse("gemini", { data: [] })).toBeNull();
   });
