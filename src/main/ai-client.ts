@@ -126,17 +126,26 @@ function joinText(parts: unknown): string {
     .join("");
 }
 
-/** 取出模型回复正文；推理模型在正文前输出的 <think> 段落不作为结果。 */
-export function parseChatResponse(format: AiApiFormat, body: unknown): string {
+/**
+ * 取出模型回复正文；推理模型在正文前输出的 <think> 段落不作为结果。
+ * 返回 null 表示响应不是所选接口格式。
+ */
+export function parseChatResponse(
+  format: AiApiFormat,
+  body: unknown,
+): string | null {
   const data = body as Record<string, any> | null;
   let text = "";
   if (format === "openai") {
-    const content = data?.choices?.[0]?.message?.content;
+    if (!Array.isArray(data?.choices)) return null;
+    const content = data.choices[0]?.message?.content;
     text = typeof content === "string" ? content : joinText(content);
   } else if (format === "anthropic") {
-    text = joinText(data?.content);
+    if (!Array.isArray(data?.content)) return null;
+    text = joinText(data.content);
   } else {
-    text = joinText(data?.candidates?.[0]?.content?.parts);
+    if (!Array.isArray(data?.candidates)) return null;
+    text = joinText(data.candidates[0]?.content?.parts);
   }
   return text.replace(/^\s*<think>[\s\S]*?<\/think>/, "").trim();
 }
@@ -199,10 +208,11 @@ export async function chat(
       response.status === 429 || response.status >= 500,
     );
   }
-  if (body === null)
+  const text = body === null ? null : parseChatResponse(req.apiFormat, body);
+  if (text === null)
     throw new AiRequestError(
-      "AI 服务返回的内容无法解析，请确认接口格式选择正确。",
+      "AI 服务返回的内容不是所选接口格式，请确认接口格式与地址。",
       false,
     );
-  return parseChatResponse(req.apiFormat, body);
+  return text;
 }
